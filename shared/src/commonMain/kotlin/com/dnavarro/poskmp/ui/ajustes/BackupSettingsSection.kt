@@ -73,7 +73,6 @@ import poskmp.shared.generated.resources.last_backup_label
 import poskmp.shared.generated.resources.last_backup_never
 import poskmp.shared.generated.resources.perform_backup_button
 import poskmp.shared.generated.resources.reset_backup_path_button
-import poskmp.shared.generated.resources.restore
 import poskmp.shared.generated.resources.restore_available_backups_title
 import poskmp.shared.generated.resources.restore_button
 import poskmp.shared.generated.resources.restore_confirm_dialog_confirm

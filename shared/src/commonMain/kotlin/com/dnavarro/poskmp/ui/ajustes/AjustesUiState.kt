@@ -39,6 +39,7 @@ data class AjustesUiState(
     val useProductTableInCatalog: Boolean = false,
     val swapVentaLayoutOrder: Boolean = false,
     val desktopTitleBarAtBottom: Boolean = false,
+    val desktopWindowedMode: Boolean = false,
     val beepOnBarcodeScan: Boolean = false,
     val defaultRetailMargin: Double = 0.0,
     val defaultWholesaleMargin: Double = 0.0,

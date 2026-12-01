@@ -112,6 +112,10 @@
     <string name="desktop_title_bar_position_subtitle">Elige si la barra con fecha, hora, última venta y botones de ventana aparece arriba o abajo</string>
     <string name="desktop_title_bar_position_top">Arriba</string>
     <string name="desktop_title_bar_position_bottom">Abajo</string>
+    <string name="desktop_window_mode_title">Modo de ventana</string>
+    <string name="desktop_window_mode_subtitle">Elige si la aplicación se muestra en pantalla completa o en una ventana que puedes mover y redimensionar</string>
+    <string name="desktop_window_mode_fullscreen">Pantalla completa</string>
+    <string name="desktop_window_mode_windowed">Ventana</string>
     <string name="beep_on_barcode_scan_title">Sonido al escanear código de barras</string>
     <string name="beep_on_barcode_scan_subtitle">Reproduce un pitido de confirmación al escanear o detectar un producto existente</string>
     <string name="default_margins_section_title">Márgenes de Ganancia</string>

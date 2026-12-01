@@ -82,6 +82,10 @@ import poskmp.shared.generated.resources.desktop_title_bar_position_bottom
 import poskmp.shared.generated.resources.desktop_title_bar_position_subtitle
 import poskmp.shared.generated.resources.desktop_title_bar_position_title
 import poskmp.shared.generated.resources.desktop_title_bar_position_top
+import poskmp.shared.generated.resources.desktop_window_mode_fullscreen
+import poskmp.shared.generated.resources.desktop_window_mode_subtitle
+import poskmp.shared.generated.resources.desktop_window_mode_title
+import poskmp.shared.generated.resources.desktop_window_mode_windowed
 import poskmp.shared.generated.resources.dock_to_bottom
 import poskmp.shared.generated.resources.dock_to_top
 import poskmp.shared.generated.resources.fullscreen
@@ -121,6 +125,8 @@ fun GeneralSettingsSection(
     onSwapVentaLayoutOrderChange: (Boolean) -> Unit,
     desktopTitleBarAtBottom: Boolean = false,
     onDesktopTitleBarAtBottomChange: (Boolean) -> Unit = {},
+    desktopWindowedMode: Boolean = false,
+    onDesktopWindowedModeChange: (Boolean) -> Unit = {},
     beepOnBarcodeScan: Boolean = false,
     onBeepOnBarcodeScanChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
@@ -816,7 +822,101 @@ fun GeneralSettingsSection(
             }
         }
 
-        // 7. Beep on Barcode Scan Success Toggle
+        // 7. Modo de ventana (Solo Escritorio / JVM)
+        if (!isAndroid()) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ),
+                shape = ShapeDefaults.middleListItemShape,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = stringResource(Res.string.desktop_window_mode_title),
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(Res.string.desktop_window_mode_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    val windowModeOptions = listOf(
+                        Triple(
+                            false,
+                            stringResource(Res.string.desktop_window_mode_fullscreen),
+                            Res.drawable.fullscreen
+                        ),
+                        Triple(
+                            true,
+                            stringResource(Res.string.desktop_window_mode_windowed),
+                            Res.drawable.pip
+                        )
+                    )
+
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val isCompactWidth = maxWidth < AdaptiveBreakpoints.SegmentedGroupCompactWidth
+                        val rows = if (isCompactWidth) windowModeOptions.chunked(1) else listOf(windowModeOptions)
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                        ) {
+                            rows.forEach { rowOptions ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    rowOptions.forEachIndexed { index, (windowedOption, label, icon) ->
+                                        val isSelected = desktopWindowedMode == windowedOption
+                                        ToggleButton(
+                                            checked = isSelected,
+                                            onCheckedChange = { onDesktopWindowedModeChange(windowedOption) },
+                                            colors = ToggleButtonDefaults.colors(
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                                checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .semantics { role = Role.RadioButton },
+                                            shapes = connectedToggleButtonShapes(index, rowOptions.size)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(icon),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = label,
+                                                    fontWeight = FontWeight.Bold,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 8. Beep on Barcode Scan Success Toggle
         Card(
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer

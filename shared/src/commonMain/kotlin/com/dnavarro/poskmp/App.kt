@@ -243,7 +243,8 @@ fun App(
     onExitCompleted: () -> Unit = {},
     onMinimize: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
-    onDarkThemeChanged: ((Boolean) -> Unit)? = null
+    onDarkThemeChanged: ((Boolean) -> Unit)? = null,
+    titleBarDragArea: (@Composable (content: @Composable () -> Unit) -> Unit)? = null
 ) {
     initKoin()
 
@@ -547,17 +548,27 @@ fun App(
                     }
                 }
             }
-            Column(
-                modifier = modifier.fillMaxSize()
-            ) {
-                if (showDesktopTitleBar && !desktopTitleBarAtBottom) {
+            val renderDesktopTitleBar: @Composable (Boolean) -> Unit = { isBottom ->
+                val bar: @Composable () -> Unit = {
                     DesktopTitleBar(
                         lastSale = lastSale,
                         onLastSaleClick = onTitleBarLastSaleClick,
                         onMinimize = { onMinimize?.invoke() },
                         onClose = { onClose?.invoke() },
-                        isBottom = false
+                        isBottom = isBottom
                     )
+                }
+                if (titleBarDragArea != null) {
+                    titleBarDragArea(bar)
+                } else {
+                    bar()
+                }
+            }
+            Column(
+                modifier = modifier.fillMaxSize()
+            ) {
+                if (showDesktopTitleBar && !desktopTitleBarAtBottom) {
+                    renderDesktopTitleBar(false)
                 }
                 BoxWithConstraints(
                     modifier = Modifier
@@ -1842,13 +1853,7 @@ fun App(
                     }
                 }
                 if (showDesktopTitleBar && desktopTitleBarAtBottom) {
-                    DesktopTitleBar(
-                        lastSale = lastSale,
-                        onLastSaleClick = onTitleBarLastSaleClick,
-                        onMinimize = { onMinimize?.invoke() },
-                        onClose = { onClose?.invoke() },
-                        isBottom = true
-                    )
+                    renderDesktopTitleBar(true)
                 }
             }
         }

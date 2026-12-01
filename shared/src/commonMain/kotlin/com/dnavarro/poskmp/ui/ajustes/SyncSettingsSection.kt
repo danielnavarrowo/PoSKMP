@@ -65,7 +65,6 @@ import poskmp.shared.generated.resources.check
 import poskmp.shared.generated.resources.download
 import poskmp.shared.generated.resources.person
 import poskmp.shared.generated.resources.point_of_sale
-import poskmp.shared.generated.resources.restore
 import poskmp.shared.generated.resources.supabase_auto_sync_subtitle
 import poskmp.shared.generated.resources.supabase_auto_sync_title
 import poskmp.shared.generated.resources.supabase_connection_failed

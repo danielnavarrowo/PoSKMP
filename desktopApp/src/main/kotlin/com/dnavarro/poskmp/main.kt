@@ -1,17 +1,27 @@
 package com.dnavarro.poskmp
 
+import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.dnavarro.poskmp.di.desktopWindowedModeFlow
 import com.dnavarro.poskmp.di.initKoin
 import com.dnavarro.poskmp.di.performEmergencyShutdownBackup
 import com.dnavarro.poskmp.util.configureSkikoGraphicsEnvironment
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.painterResource
 import poskmp.shared.generated.resources.Res
 import poskmp.shared.generated.resources.app_icon
@@ -42,6 +52,10 @@ fun main() {
     }
 
     initKoin()
+
+    val initialWindowed = runCatching {
+        runBlocking { desktopWindowedModeFlow().first() }
+    }.getOrDefault(false)
 
     // Register JVM shutdown hook to ensure local database backup runs even when the app is terminated
     // by OS shutdown, SIGTERM/WM_ENDSESSION, or abrupt external process termination, before releasing the lock.
@@ -95,9 +109,23 @@ fun main() {
     }
 
     application {
+        val isWindowed by remember { desktopWindowedModeFlow() }.collectAsState(initial = initialWindowed)
         val windowState = rememberWindowState(
-            placement = WindowPlacement.Fullscreen
+            placement = if (initialWindowed) WindowPlacement.Floating else WindowPlacement.Fullscreen,
+            size = DpSize(1280.dp, 800.dp),
+            position = WindowPosition(Alignment.Center)
         )
+        LaunchedEffect(isWindowed) {
+            if (isWindowed) {
+                if (windowState.placement != WindowPlacement.Floating) {
+                    windowState.placement = WindowPlacement.Floating
+                    windowState.size = DpSize(1280.dp, 800.dp)
+                    windowState.position = WindowPosition(Alignment.Center)
+                }
+            } else {
+                windowState.placement = WindowPlacement.Fullscreen
+            }
+        }
         var isClosing by remember { mutableStateOf(false) }
         var isExternalClose by remember { mutableStateOf(false) }
 
@@ -145,6 +173,7 @@ fun main() {
                 }
             }
 
+            val windowScope = this
             App(
                 isExiting = isClosing,
                 isExternalExit = isExternalClose,
@@ -160,6 +189,11 @@ fun main() {
                 onClose = {
                     isExternalClose = false
                     isClosing = true
+                },
+                titleBarDragArea = if (isWindowed) {
+                    { content -> windowScope.WindowDraggableArea { content() } }
+                } else {
+                    null
                 }
             )
         }

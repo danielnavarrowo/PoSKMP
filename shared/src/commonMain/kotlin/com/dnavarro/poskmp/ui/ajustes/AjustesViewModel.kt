@@ -67,6 +67,7 @@ private data class GeneralBehaviorState(
     val useProductTableInCatalog: Boolean,
     val swapVentaLayoutOrder: Boolean,
     val desktopTitleBarAtBottom: Boolean,
+    val desktopWindowedMode: Boolean,
     val beepOnBarcodeScan: Boolean
 )
 
@@ -155,9 +156,16 @@ class AjustesViewModel(
                 repository.defaultScreenFlow,
                 repository.isChecadorDialogFlow,
                 repository.showExtraPricesChecadorFlow,
-                repository.desktopTitleBarAtBottomFlow
-            ) { defaultScreen, isChecadorDialog, showExtraPricesChecador, desktopTitleBarAtBottom ->
-                Tuple4(defaultScreen, isChecadorDialog, showExtraPricesChecador, desktopTitleBarAtBottom)
+                repository.desktopTitleBarAtBottomFlow,
+                repository.desktopWindowedModeFlow
+            ) { defaultScreen, isChecadorDialog, showExtraPricesChecador, desktopTitleBarAtBottom, desktopWindowedMode ->
+                Tuple5(
+                    defaultScreen,
+                    isChecadorDialog,
+                    showExtraPricesChecador,
+                    desktopTitleBarAtBottom,
+                    desktopWindowedMode
+                )
             },
             combine(
                 repository.useCustomChecadorBackgroundFlow,
@@ -174,7 +182,7 @@ class AjustesViewModel(
                     beepOnBarcodeScan
                 )
             }
-        ) { (defaultScreen, isChecadorDialog, showExtraPricesChecador, desktopTitleBarAtBottom),
+        ) { (defaultScreen, isChecadorDialog, showExtraPricesChecador, desktopTitleBarAtBottom, desktopWindowedMode),
             (useCustomChecadorBackground, checadorBackgroundPath, useProductTableInCatalog, swapVentaLayoutOrder, beepOnBarcodeScan) ->
             GeneralBehaviorState(
                 defaultScreen = defaultScreen,
@@ -185,6 +193,7 @@ class AjustesViewModel(
                 useProductTableInCatalog = useProductTableInCatalog,
                 swapVentaLayoutOrder = swapVentaLayoutOrder,
                 desktopTitleBarAtBottom = desktopTitleBarAtBottom,
+                desktopWindowedMode = desktopWindowedMode,
                 beepOnBarcodeScan = beepOnBarcodeScan
             )
         },
@@ -312,6 +321,7 @@ class AjustesViewModel(
             useProductTableInCatalog = generalBehaviorState.useProductTableInCatalog,
             swapVentaLayoutOrder = generalBehaviorState.swapVentaLayoutOrder,
             desktopTitleBarAtBottom = generalBehaviorState.desktopTitleBarAtBottom,
+            desktopWindowedMode = generalBehaviorState.desktopWindowedMode,
             beepOnBarcodeScan = generalBehaviorState.beepOnBarcodeScan,
             defaultRetailMargin = pricingState.defaultRetailMargin,
             defaultWholesaleMargin = pricingState.defaultWholesaleMargin,
@@ -385,6 +395,7 @@ class AjustesViewModel(
             useProductTableInCatalog = behaviorState.useProductTableInCatalog,
             swapVentaLayoutOrder = behaviorState.swapVentaLayoutOrder,
             desktopTitleBarAtBottom = behaviorState.desktopTitleBarAtBottom,
+            desktopWindowedMode = behaviorState.desktopWindowedMode,
             beepOnBarcodeScan = behaviorState.beepOnBarcodeScan,
             defaultRetailMargin = behaviorState.defaultRetailMargin,
             defaultWholesaleMargin = behaviorState.defaultWholesaleMargin,
@@ -596,6 +607,12 @@ class AjustesViewModel(
     fun setDesktopTitleBarAtBottom(atBottom: Boolean) {
         viewModelScope.launch {
             repository.setDesktopTitleBarAtBottom(atBottom)
+        }
+    }
+
+    fun setDesktopWindowedMode(windowed: Boolean) {
+        viewModelScope.launch {
+            repository.setDesktopWindowedMode(windowed)
         }
     }
 

@@ -10,7 +10,6 @@ import poskmp.shared.generated.resources.light_mode
 import poskmp.shared.generated.resources.payments
 import poskmp.shared.generated.resources.person
 import poskmp.shared.generated.resources.point_of_sale
-import poskmp.shared.generated.resources.restore
 import poskmp.shared.generated.resources.settings
 import poskmp.shared.generated.resources.settings_cat_about_subtitle
 import poskmp.shared.generated.resources.settings_cat_about_title

@@ -60,6 +60,8 @@ import com.dnavarro.poskmp.ui.clientes.ClientesViewModel
 import com.dnavarro.poskmp.ui.productos.ProductosViewModel
 import com.dnavarro.poskmp.ui.venta.VentaViewModel
 import com.dnavarro.poskmp.ui.ventas.VentasViewModel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
 import org.koin.core.module.dsl.viewModelOf
@@ -137,3 +139,7 @@ fun performEmergencyShutdownBackup(): Result<String?> {
     val backupRepository = koin.getOrNull<BackupRepository>() ?: return Result.success(null)
     return backupRepository.performShutdownBackupIfNeeded()
 }
+
+fun desktopWindowedModeFlow(): Flow<Boolean> =
+    org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<SettingsRepository>()?.desktopWindowedModeFlow
+        ?: flowOf(false)

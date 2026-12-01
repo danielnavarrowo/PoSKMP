@@ -2324,7 +2324,7 @@ internal fun CancelSaleConfirmationDialog(
                 onClick = onConfirm,
                 enabled = !isCancelling,
                 modifier = if (!isAndroid()) Modifier.focusRequester(cancelConfirmButtonFocusRequester) else Modifier,
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError
                 )

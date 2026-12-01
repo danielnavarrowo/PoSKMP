@@ -65,6 +65,7 @@ interface SettingsRepository {
     val useProductTableInCatalogFlow: Flow<Boolean>
     val swapVentaLayoutOrderFlow: Flow<Boolean>
     val desktopTitleBarAtBottomFlow: Flow<Boolean> get() = flowOf(false)
+    val desktopWindowedModeFlow: Flow<Boolean> get() = flowOf(false)
     val ventaSplitRatioFlow: Flow<Float>
     val beepOnBarcodeScanFlow: Flow<Boolean>
     val defaultRetailMarginFlow: Flow<Double>
@@ -121,6 +122,7 @@ interface SettingsRepository {
     suspend fun setUseProductTableInCatalog(enabled: Boolean)
     suspend fun setSwapVentaLayoutOrder(swap: Boolean)
     suspend fun setDesktopTitleBarAtBottom(atBottom: Boolean) {}
+    suspend fun setDesktopWindowedMode(windowed: Boolean) {}
     suspend fun setVentaSplitRatio(ratio: Float)
     suspend fun setBeepOnBarcodeScan(enabled: Boolean)
     suspend fun setDefaultRetailMargin(margin: Double)
@@ -202,6 +204,7 @@ class SettingsRepositoryImpl(
         val USE_PRODUCT_TABLE_IN_CATALOG = booleanPreferencesKey("use_product_table_in_catalog")
         val SWAP_VENTA_LAYOUT_ORDER = booleanPreferencesKey("swap_venta_layout_order")
         val DESKTOP_TITLE_BAR_AT_BOTTOM = booleanPreferencesKey("desktop_title_bar_at_bottom")
+        val DESKTOP_WINDOWED_MODE = booleanPreferencesKey("desktop_windowed_mode")
         val VENTA_SPLIT_RATIO = floatPreferencesKey("venta_split_ratio")
         val BEEP_ON_BARCODE_SCAN = booleanPreferencesKey("beep_on_barcode_scan")
         val DEFAULT_RETAIL_MARGIN = doublePreferencesKey("default_retail_margin_percentage")
@@ -417,6 +420,10 @@ class SettingsRepositoryImpl(
 
     override val desktopTitleBarAtBottomFlow: Flow<Boolean> = dataStore.data.map { preferences ->
         preferences[PreferenceKeys.DESKTOP_TITLE_BAR_AT_BOTTOM] ?: false
+    }
+
+    override val desktopWindowedModeFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferenceKeys.DESKTOP_WINDOWED_MODE] ?: false
     }
 
     override val ventaSplitRatioFlow: Flow<Float> = dataStore.data.map { preferences ->
@@ -719,6 +726,12 @@ class SettingsRepositoryImpl(
     override suspend fun setDesktopTitleBarAtBottom(atBottom: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferenceKeys.DESKTOP_TITLE_BAR_AT_BOTTOM] = atBottom
+        }
+    }
+
+    override suspend fun setDesktopWindowedMode(windowed: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferenceKeys.DESKTOP_WINDOWED_MODE] = windowed
         }
     }
 

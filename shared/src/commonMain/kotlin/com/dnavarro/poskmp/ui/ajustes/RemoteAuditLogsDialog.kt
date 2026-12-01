@@ -48,7 +48,6 @@ import org.jetbrains.compose.resources.stringResource
 import poskmp.shared.generated.resources.Res
 import poskmp.shared.generated.resources.close
 import poskmp.shared.generated.resources.download
-import poskmp.shared.generated.resources.restore
 import poskmp.shared.generated.resources.sad_face
 import poskmp.shared.generated.resources.supabase_remote_logs_empty
 import poskmp.shared.generated.resources.supabase_remote_logs_empty_hint

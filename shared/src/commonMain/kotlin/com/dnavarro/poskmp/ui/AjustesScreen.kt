@@ -146,6 +146,8 @@ fun AjustesScreen(
         onSwapVentaLayoutOrderChange = { viewModel.setSwapVentaLayoutOrder(it) },
         desktopTitleBarAtBottom = uiState.desktopTitleBarAtBottom,
         onDesktopTitleBarAtBottomChange = { viewModel.setDesktopTitleBarAtBottom(it) },
+        desktopWindowedMode = uiState.desktopWindowedMode,
+        onDesktopWindowedModeChange = { viewModel.setDesktopWindowedMode(it) },
         beepOnBarcodeScan = uiState.beepOnBarcodeScan,
         onBeepOnBarcodeScanChange = { viewModel.setBeepOnBarcodeScan(it) },
         defaultRetailMargin = uiState.defaultRetailMargin,
@@ -288,6 +290,8 @@ fun AjustesScreen(
     onSwapVentaLayoutOrderChange: (Boolean) -> Unit = {},
     desktopTitleBarAtBottom: Boolean = false,
     onDesktopTitleBarAtBottomChange: (Boolean) -> Unit = {},
+    desktopWindowedMode: Boolean = false,
+    onDesktopWindowedModeChange: (Boolean) -> Unit = {},
     beepOnBarcodeScan: Boolean = false,
     onBeepOnBarcodeScanChange: (Boolean) -> Unit = {},
     defaultRetailMargin: Double = 0.0,
@@ -767,6 +771,8 @@ fun AjustesScreen(
                                         onSwapVentaLayoutOrderChange = onSwapVentaLayoutOrderChange,
                                         desktopTitleBarAtBottom = desktopTitleBarAtBottom,
                                         onDesktopTitleBarAtBottomChange = onDesktopTitleBarAtBottomChange,
+                                        desktopWindowedMode = desktopWindowedMode,
+                                        onDesktopWindowedModeChange = onDesktopWindowedModeChange,
                                         beepOnBarcodeScan = beepOnBarcodeScan,
                                         onBeepOnBarcodeScanChange = onBeepOnBarcodeScanChange
                                     )
