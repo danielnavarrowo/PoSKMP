@@ -8,16 +8,22 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,15 +33,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -152,6 +161,7 @@ import com.dnavarro.poskmp.ui.productos.StatusFilterOption
 import com.dnavarro.poskmp.ui.productos.resolveActiveProductTableColumns
 import com.dnavarro.poskmp.util.PlatformBackHandler
 import com.dnavarro.poskmp.util.SoundManager
+import com.dnavarro.poskmp.util.formatPrice
 import com.dnavarro.poskmp.util.isAndroid
 import com.dnavarro.poskmp.util.resetScroll
 import com.dnavarro.poskmp.util.scrollItemIntoView
@@ -174,6 +184,7 @@ import poskmp.shared.generated.resources.bulk_op_mark_as_favorite_title
 import poskmp.shared.generated.resources.category
 import poskmp.shared.generated.resources.check
 import poskmp.shared.generated.resources.clear_desc
+import poskmp.shared.generated.resources.clear_selection_desc
 import poskmp.shared.generated.resources.close
 import poskmp.shared.generated.resources.columns_reorder_hint
 import poskmp.shared.generated.resources.columns_reorder_hint_touch
@@ -181,6 +192,7 @@ import poskmp.shared.generated.resources.columns_section_title
 import poskmp.shared.generated.resources.delete
 import poskmp.shared.generated.resources.drag_indicator
 import poskmp.shared.generated.resources.edit
+import poskmp.shared.generated.resources.expand_more
 import poskmp.shared.generated.resources.filter
 import poskmp.shared.generated.resources.filter_and_sort_title
 import poskmp.shared.generated.resources.filter_category_all
@@ -222,6 +234,9 @@ import poskmp.shared.generated.resources.scan_with_camera_desc
 import poskmp.shared.generated.resources.search
 import poskmp.shared.generated.resources.search_desc
 import poskmp.shared.generated.resources.search_placeholder
+import poskmp.shared.generated.resources.selected_products_count
+import poskmp.shared.generated.resources.selection_tray_collapse_desc
+import poskmp.shared.generated.resources.selection_tray_expand_desc
 import poskmp.shared.generated.resources.sort_field_created_at
 import poskmp.shared.generated.resources.sort_field_updated_at
 import poskmp.shared.generated.resources.sort_order_asc
@@ -229,6 +244,7 @@ import poskmp.shared.generated.resources.sort_order_desc
 import poskmp.shared.generated.resources.sort_order_section_title
 import poskmp.shared.generated.resources.sort_section_title
 import poskmp.shared.generated.resources.star
+import poskmp.shared.generated.resources.unselect_product_desc
 import poskmp.shared.generated.resources.wholesale
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
@@ -307,6 +323,12 @@ fun ProductosScreen(
     }
 
     var isFabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var isSelectionTrayExpanded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(selectedProductIds.isEmpty()) {
+        if (selectedProductIds.isEmpty()) {
+            isSelectionTrayExpanded = false
+        }
+    }
     var showCameraScanner by remember { mutableStateOf(false) }
     var lastScannedProduct by remember { mutableStateOf<Products?>(null) }
     var scannerQuantity by remember { mutableDoubleStateOf(1.0) }
@@ -911,6 +933,15 @@ fun ProductosScreen(
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
                 ) {
+                    val selectedProductsForTray = remember(
+                        selectedProductIds,
+                        uiState.allExistingProducts,
+                        uiState.rawProducts
+                    ) {
+                        uiState.allExistingProducts.ifEmpty { uiState.rawProducts }
+                            .filter { it.id in selectedProductIds }
+                            .sortedBy { it.nombre.lowercase() }
+                    }
                     val selectAllState = remember(sortedProducts, selectedProductIds) {
                         if (sortedProducts.isEmpty() || selectedProductIds.isEmpty()) {
                             ToggleableState.Off
@@ -1094,6 +1125,27 @@ fun ProductosScreen(
                             }
                         } else {
                             Spacer(modifier = Modifier.height(16.dp))
+                        }
+
+                        if (isCompact) {
+                            SelectedProductsTray(
+                                visible = selectedProductIds.isNotEmpty(),
+                                selectedProducts = selectedProductsForTray,
+                                expanded = isSelectionTrayExpanded,
+                                onExpandedChange = { isSelectionTrayExpanded = it },
+                                onUnselectProduct = { product ->
+                                    shiftBaseSelectedIds = null
+                                    viewModel.onToggleSelectProduct(product.id)
+                                },
+                                onClearSelection = {
+                                    shiftBaseSelectedIds = null
+                                    viewModel.onSetSelectedProductIds(emptySet())
+                                },
+                                isCompact = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                            )
                         }
 
                         // PRODUCTS TABLE
@@ -1313,6 +1365,32 @@ fun ProductosScreen(
                                 }
                             }
 
+                        }
+                    }
+
+                    if (!isCompact) {
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            val trayWidth = minOf(400.dp, maxWidth * 0.45f)
+                            SelectedProductsTray(
+                                visible = selectedProductIds.isNotEmpty(),
+                                selectedProducts = selectedProductsForTray,
+                                expanded = isSelectionTrayExpanded,
+                                onExpandedChange = { isSelectionTrayExpanded = it },
+                                onUnselectProduct = { product ->
+                                    shiftBaseSelectedIds = null
+                                    viewModel.onToggleSelectProduct(product.id)
+                                },
+                                onClearSelection = {
+                                    shiftBaseSelectedIds = null
+                                    viewModel.onSetSelectedProductIds(emptySet())
+                                },
+                                isCompact = false,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(start = 16.dp, bottom = 16.dp)
+                                    .width(trayWidth)
+                                    .zIndex(1f)
+                            )
                         }
                     }
                 }
@@ -2235,6 +2313,151 @@ private fun DraggableColumnsFlowRow(
         }
     }
 }
+
+@Composable
+private fun SelectedProductsTray(
+    visible: Boolean,
+    selectedProducts: List<Products>,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onUnselectProduct: (Products) -> Unit,
+    onClearSelection: () -> Unit,
+    isCompact: Boolean,
+    modifier: Modifier = Modifier
+) {
+    var lastProducts by remember { mutableStateOf(selectedProducts) }
+    if (selectedProducts.isNotEmpty()) {
+        lastProducts = selectedProducts
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = if (isCompact) expandVertically() + fadeIn() else fadeIn() + slideInVertically { it },
+        exit = if (isCompact) shrinkVertically() + fadeOut() else fadeOut() + slideOutVertically { it }
+    ) {
+        PlatformBackHandler(enabled = expanded) {
+            onExpandedChange(false)
+        }
+
+        val count = lastProducts.size
+        val chevronRotation by animateFloatAsState(
+            targetValue = if (expanded) 180f else 0f,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+        )
+        val toggleLabel = stringResource(
+            if (expanded) Res.string.selection_tray_collapse_desc else Res.string.selection_tray_expand_desc
+        )
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = ShapeDefaults.cardShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            shadowElevation = if (isCompact) 0.dp else 6.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClickLabel = toggleLabel) { onExpandedChange(!expanded) }
+                        .padding(start = 16.dp, end = 4.dp)
+                        .height(56.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.secondary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = count.toString(),
+                            color = MaterialTheme.colorScheme.onSecondary,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(Res.string.selected_products_count, count),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 12.dp)
+                    )
+
+                    Icon(
+                        painter = painterResource(Res.drawable.expand_more),
+                        contentDescription = toggleLabel,
+                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                    )
+
+                    IconButton(onClick = onClearSelection) {
+                        Icon(
+                            painter = painterResource(Res.drawable.close),
+                            contentDescription = stringResource(Res.string.clear_selection_desc)
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f)
+                        )
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = if (isCompact) 240.dp else 320.dp),
+                            contentPadding = PaddingValues(vertical = 4.dp)
+                        ) {
+                            items(lastProducts, key = { it.id }) { product ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 4.dp)
+                                        .heightIn(min = 52.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = product.nombre,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "$${product.precio.formatPrice()}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                    IconButton(onClick = { onUnselectProduct(product) }) {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.close),
+                                            contentDescription = stringResource(Res.string.unselect_product_desc),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 
 
 

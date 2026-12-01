@@ -1,6 +1,10 @@
 package com.dnavarro.poskmp.ui.ajustes
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -316,6 +321,237 @@ fun GeneralSettingsSection(
                             }
                         }
                     }
+
+                    // Checador Fullscreen Background Mode (visible only when Pantalla Completa is selected)
+                    AnimatedVisibility(
+                        visible = !isChecadorDialog,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        var pickerError by remember { mutableStateOf<String?>(null) }
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(top = 18.dp, bottom = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            )
+                            Text(
+                                text = stringResource(Res.string.checador_background_title),
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(Res.string.checador_background_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            val bgOptions = listOf(
+                                Triple(
+                                    false,
+                                    stringResource(Res.string.checador_bg_shader),
+                                    Res.drawable.light_mode
+                                ),
+                                Triple(
+                                    true,
+                                    stringResource(Res.string.checador_bg_custom_image),
+                                    Res.drawable.photo_camera
+                                )
+                            )
+
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                val isCompactWidth = maxWidth < AdaptiveBreakpoints.SegmentedGroupCompactWidth
+                                val rows = if (isCompactWidth) bgOptions.chunked(1) else listOf(bgOptions)
+
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                                ) {
+                                    rows.forEach { rowOptions ->
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            rowOptions.forEachIndexed { index, (isCustomOption, label, icon) ->
+                                                val isSelected = useCustomChecadorBackground == isCustomOption
+                                                ToggleButton(
+                                                    checked = isSelected,
+                                                    onCheckedChange = {
+                                                        pickerError = null
+                                                        onUseCustomChecadorBackgroundChange(isCustomOption)
+                                                    },
+                                                    colors = ToggleButtonDefaults.colors(
+                                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                                        checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                                    ),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .semantics { role = Role.RadioButton },
+                                                    shapes = connectedToggleButtonShapes(index, rowOptions.size)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.Center
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(icon),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text(
+                                                            text = label,
+                                                            fontWeight = FontWeight.Bold,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(visible = useCustomChecadorBackground) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(modifier = Modifier.height(14.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .background(
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    RoundedCornerShape(8.dp)
+                                                )
+                                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        ) {
+                                            Text(
+                                                text = checadorBackgroundPath.ifBlank {
+                                                    stringResource(Res.string.checador_bg_no_selection)
+                                                },
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFamily = if (checadorBackgroundPath.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
+                                                    fontSize = 12.sp
+                                                ),
+                                                color = if (checadorBackgroundPath.isNotBlank()) {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        if (checadorBackgroundPath.isNotBlank()) {
+                                            IconButton(
+                                                onClick = {
+                                                    pickerError = null
+                                                    onChecadorBackgroundPathChange("")
+                                                },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(Res.drawable.close),
+                                                    contentDescription = stringResource(Res.string.checador_bg_clear),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                pickerError = null
+                                                pickSingleFile(
+                                                    allowedExtensions = CHECADOR_IMAGE_EXTENSIONS,
+                                                    onFilePicked = { filePath ->
+                                                        onChecadorBackgroundPathChange(filePath)
+                                                        onUseCustomChecadorBackgroundChange(true)
+                                                    },
+                                                    onError = { err -> pickerError = err }
+                                                )
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            shape = MaterialTheme.shapes.small,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(Res.drawable.photo_camera),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(Res.string.checador_bg_pick_image),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = {
+                                                pickerError = null
+                                                pickDirectory(
+                                                    initialPath = checadorBackgroundPath,
+                                                    onDirectoryPicked = { dirPath ->
+                                                        onChecadorBackgroundPathChange(dirPath)
+                                                        onUseCustomChecadorBackgroundChange(true)
+                                                    },
+                                                    onError = { err -> pickerError = err }
+                                                )
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            shape = MaterialTheme.shapes.small,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(Res.drawable.upload),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(Res.string.checador_bg_pick_folder),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    if (!pickerError.isNullOrBlank()) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = pickerError!!,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -354,237 +590,6 @@ fun GeneralSettingsSection(
                     checked = showExtraPricesChecador,
                     onCheckedChange = onShowExtraPricesChecadorChange
                 )
-            }
-        }
-
-        // 4. Checador Fullscreen Background Mode (Shader vs Custom Image / Folder) (Solo Escritorio)
-        if (!isAndroid()) {
-            var pickerError by remember { mutableStateOf<String?>(null) }
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                shape = ShapeDefaults.middleListItemShape,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Text(
-                        text = stringResource(Res.string.checador_background_title),
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(Res.string.checador_background_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    val bgOptions = listOf(
-                        Triple(
-                            false,
-                            stringResource(Res.string.checador_bg_shader),
-                            Res.drawable.light_mode
-                        ),
-                        Triple(
-                            true,
-                            stringResource(Res.string.checador_bg_custom_image),
-                            Res.drawable.photo_camera
-                        )
-                    )
-
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val isCompactWidth = maxWidth < AdaptiveBreakpoints.SegmentedGroupCompactWidth
-                        val rows = if (isCompactWidth) bgOptions.chunked(1) else listOf(bgOptions)
-
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
-                        ) {
-                            rows.forEach { rowOptions ->
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    rowOptions.forEachIndexed { index, (isCustomOption, label, icon) ->
-                                        val isSelected = useCustomChecadorBackground == isCustomOption
-                                        ToggleButton(
-                                            checked = isSelected,
-                                            onCheckedChange = {
-                                                pickerError = null
-                                                onUseCustomChecadorBackgroundChange(isCustomOption)
-                                            },
-                                            colors = ToggleButtonDefaults.colors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                checkedContainerColor = MaterialTheme.colorScheme.primary,
-                                                checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .semantics { role = Role.RadioButton },
-                                            shapes = connectedToggleButtonShapes(index, rowOptions.size)
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center
-                                            ) {
-                                                Icon(
-                                                    painter = painterResource(icon),
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = label,
-                                                    fontWeight = FontWeight.Bold,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(visible = useCustomChecadorBackground) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .background(
-                                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            RoundedCornerShape(8.dp)
-                                        )
-                                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = checadorBackgroundPath.ifBlank {
-                                            stringResource(Res.string.checador_bg_no_selection)
-                                        },
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontFamily = if (checadorBackgroundPath.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
-                                            fontSize = 12.sp
-                                        ),
-                                        color = if (checadorBackgroundPath.isNotBlank()) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                if (checadorBackgroundPath.isNotBlank()) {
-                                    IconButton(
-                                        onClick = {
-                                            pickerError = null
-                                            onChecadorBackgroundPathChange("")
-                                        },
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(Res.drawable.close),
-                                            contentDescription = stringResource(Res.string.checador_bg_clear),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        pickerError = null
-                                        pickSingleFile(
-                                            allowedExtensions = CHECADOR_IMAGE_EXTENSIONS,
-                                            onFilePicked = { filePath ->
-                                                onChecadorBackgroundPathChange(filePath)
-                                                onUseCustomChecadorBackgroundChange(true)
-                                            },
-                                            onError = { err -> pickerError = err }
-                                        )
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    shape = MaterialTheme.shapes.small,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(Res.drawable.photo_camera),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = stringResource(Res.string.checador_bg_pick_image),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        pickerError = null
-                                        pickDirectory(
-                                            initialPath = checadorBackgroundPath,
-                                            onDirectoryPicked = { dirPath ->
-                                                onChecadorBackgroundPathChange(dirPath)
-                                                onUseCustomChecadorBackgroundChange(true)
-                                            },
-                                            onError = { err -> pickerError = err }
-                                        )
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    shape = MaterialTheme.shapes.small,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(Res.drawable.upload),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = stringResource(Res.string.checador_bg_pick_folder),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            if (!pickerError.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = pickerError!!,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
 

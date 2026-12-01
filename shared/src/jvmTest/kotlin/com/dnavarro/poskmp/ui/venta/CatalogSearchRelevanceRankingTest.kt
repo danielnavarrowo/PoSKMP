@@ -68,13 +68,12 @@ class CatalogSearchRelevanceRankingTest {
             salesStats = salesStats
         )
 
-        assertEquals("1", result[0].id, "Exact match must rank first")
-        assertEquals("2", result[1].id, "Full query name prefix must rank second")
-        assertEquals("3", result[2].id, "Word-boundary prefix must rank third")
-        // Both prefix and word-boundary matches must outrank the weak substring favorite
-        val resultIds = result.map { it.id }
-        assertTrue(resultIds.indexOf("2") < resultIds.indexOf("5"), "Prefix match must outrank weak substring match even if favorite")
-        assertTrue(resultIds.indexOf("3") < resultIds.indexOf("5"), "Word-boundary match must outrank weak substring match even if favorite")
+        // Favorite product appears at the top, followed by non-favorites ranked by relevance tier
+        assertEquals("5", result[0].id, "Favorite product must appear at the top")
+        assertEquals("1", result[1].id, "Exact match must rank first among non-favorites")
+        assertEquals("2", result[2].id, "Full query name prefix must rank second among non-favorites")
+        assertEquals("3", result[3].id, "Word-boundary prefix must rank third among non-favorites")
+        assertEquals("4", result[4].id, "Mid-word substring match must rank last among non-favorites")
     }
 
     @Test
@@ -97,10 +96,9 @@ class CatalogSearchRelevanceRankingTest {
         )
 
         val resultIds = result.map { it.id }
-        // "Coca Cola" contains the exact word "Cola" at word boundary, ranking above partial prefix "Coladera" and mid-word "Chocolate"
-        assertEquals("1", result[0].id, "Coca Cola must rank above Coladera and Chocolate for query 'cola'")
+        // Favorite "Chocolate Abuelita" appears at the top, and among non-favorites "Coca Cola" ranks above "Coladera"
+        assertEquals("3", result[0].id, "Favorite Chocolate must appear at the top")
         assertTrue(resultIds.indexOf("1") < resultIds.indexOf("2"), "Coca Cola must rank above Coladera")
-        assertTrue(resultIds.indexOf("2") < resultIds.indexOf("3"), "Coladera must rank above Chocolate")
     }
 
     @Test
@@ -336,7 +334,7 @@ class CatalogSearchRelevanceRankingTest {
     @Test
     fun testProgressiveTypingPrefixMatchMaintainsHighRelevanceTier() {
         val pTarget = createProduct("1", "Coca Cola 600ml")
-        val pColadera = createProduct("2", "Coladera de Plastico", esFavorito = 1L)
+        val pColadera = createProduct("2", "Coladera de Plastico", esFavorito = 0L)
         val salesStats = mapOf("2" to ProductSalesStats("2", totalVentas = 500.0))
 
         val products = listOf(pColadera, pTarget)
@@ -650,6 +648,38 @@ class CatalogSearchRelevanceRankingTest {
 
         assertTrue(score1 > 0.0 && !score1.isNaN() && !score1.isInfinite(), "Score 1 must be finite and valid")
         assertTrue(score2 > 0.0 && !score2.isNaN() && !score2.isInfinite(), "Score 2 must be finite and valid")
+    }
+
+    @Test
+    fun testSearchResults_FavoritesAlwaysFirst_PreservingRankerOrderWithinGroups() {
+        val favWeak = createProduct("fav-weak", "Refresco Chocococa", esFavorito = 1L)
+        val favPrefix = createProduct("fav-prefix", "Coca Cola 600ml", esFavorito = 1L)
+        val favExact = createProduct("fav-exact", "Coca", esFavorito = 1L)
+        val nonFavExact = createProduct("nonfav-exact", "Coca")
+        val nonFavPrefix = createProduct("nonfav-prefix", "Coca Cola 2L")
+        val nonFavWeak = createProduct("nonfav-weak", "Galletas Chocococa")
+
+        val products = listOf(
+            nonFavExact,
+            favWeak,
+            nonFavWeak,
+            favPrefix,
+            nonFavPrefix,
+            favExact
+        )
+
+        val result = computeDisplayedCatalogProducts(
+            productsList = products,
+            sortField = ProductSortField.NOMBRE,
+            sortOrder = ProductSortOrder.ASC,
+            searchQuery = "coca"
+        )
+
+        assertEquals(
+            listOf("fav-exact", "fav-prefix", "fav-weak", "nonfav-exact", "nonfav-prefix", "nonfav-weak"),
+            result.map { it.id },
+            "All favorites must appear at the top ordered by ranker, followed by non-favorites ordered by ranker"
+        )
     }
 }
 

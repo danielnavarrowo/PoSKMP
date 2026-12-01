@@ -119,6 +119,11 @@ fun computeDisplayedCatalogProducts(
     val isDefaultSort = sortField == ProductSortField.NOMBRE && sortOrder == ProductSortOrder.ASC
 
     return productsList.sortedWith { p1, p2 ->
+        // Always place favorite products at the top (both with and without active search)
+        val f1 = p1.es_favorito == 1L
+        val f2 = p2.es_favorito == 1L
+        if (f1 != f2) return@sortedWith if (f1) -1 else 1
+
         // When search is active and sort is at default (NOMBRE, ASC), rank by search relevance
         if (isSearchActive && isDefaultSort) {
             val score1 = relevanceScores[p1.id] ?: 0.0
@@ -135,13 +140,6 @@ fun computeDisplayedCatalogProducts(
             if (nameComp != 0) return@sortedWith nameComp
 
             return@sortedWith p1.id.compareTo(p2.id)
-        }
-
-        // When searchQuery is blank, preserve favorites first
-        if (!isSearchActive) {
-            val f1 = p1.es_favorito == 1L
-            val f2 = p2.es_favorito == 1L
-            if (f1 != f2) return@sortedWith if (f1) -1 else 1
         }
 
         val primaryComp = when (sortField) {

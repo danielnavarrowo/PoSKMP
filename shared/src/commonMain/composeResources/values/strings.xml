@@ -203,6 +203,11 @@
     <string name="bulk_enter_pieces_error">Ingresa una cantidad de piezas mayor a 0.</string>
     <string name="bulk_mod_title">Modificación masiva</string>
     <string name="bulk_mod_subtitle">%1$d producto(s) seleccionado(s)</string>
+    <string name="selected_products_count">%1$d seleccionados</string>
+    <string name="clear_selection_desc">Deseleccionar todo</string>
+    <string name="unselect_product_desc">Quitar de la selección</string>
+    <string name="selection_tray_expand_desc">Ver productos seleccionados</string>
+    <string name="selection_tray_collapse_desc">Ocultar productos seleccionados</string>
     <string name="cost_price">Precio de costo</string>
     <string name="retail_price">Precio de venta</string>
     <string name="wholesale_price">$ Mayoreo</string>
