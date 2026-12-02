@@ -1,5 +1,7 @@
 package com.dnavarro.poskmp.data.source.remote
 
+import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoDto
+import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoItemDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashMovementDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashierDto
 import com.dnavarro.poskmp.data.source.remote.dto.CustomerDto
@@ -49,6 +51,10 @@ interface SupabaseRemoteDataSource {
     suspend fun pullSales(url: String, key: String, sinceTimestamp: Long): Result<List<SaleDto>>
     suspend fun pushSaleItems(url: String, key: String, items: List<SaleItemDto>): Result<Unit>
     suspend fun pullSaleItems(url: String, key: String, sinceTimestamp: Long): Result<List<SaleItemDto>>
+    suspend fun pushAguinaldos(url: String, key: String, aguinaldos: List<AguinaldoDto>): Result<Unit>
+    suspend fun pullAguinaldos(url: String, key: String, sinceTimestamp: Long): Result<List<AguinaldoDto>>
+    suspend fun pushAguinaldoItems(url: String, key: String, items: List<AguinaldoItemDto>): Result<Unit>
+    suspend fun pullAguinaldoItems(url: String, key: String, sinceTimestamp: Long): Result<List<AguinaldoItemDto>>
     suspend fun pushStoreSettings(url: String, key: String, settings: StoreSettingsDto): Result<Unit>
     suspend fun pullStoreSettings(url: String, key: String): Result<StoreSettingsDto?>
     suspend fun deleteRemoteProduct(url: String, key: String, id: String): Result<Unit>
@@ -406,6 +412,66 @@ class SupabaseRemoteDataSourceImpl(
             val cleanUrl = normalizeUrl(url)
             val query = buildIncrementalOrderQuery("created_at", sinceTimestamp)
             val list: List<SaleItemDto> = fetchAllPaged(cleanUrl, key, "sale_items", query)
+            Result.success(list)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun pushAguinaldos(
+        url: String,
+        key: String,
+        aguinaldos: List<AguinaldoDto>
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (aguinaldos.isEmpty()) return@withContext Result.success(Unit)
+        try {
+            val cleanUrl = normalizeUrl(url)
+            pushInChunks(cleanUrl, key, "aguinaldos", aguinaldos)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun pullAguinaldos(
+        url: String,
+        key: String,
+        sinceTimestamp: Long
+    ): Result<List<AguinaldoDto>> = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = normalizeUrl(url)
+            val query = buildIncrementalOrderQuery("updated_at", sinceTimestamp)
+            val list: List<AguinaldoDto> = fetchAllPaged(cleanUrl, key, "aguinaldos", query)
+            Result.success(list)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun pushAguinaldoItems(
+        url: String,
+        key: String,
+        items: List<AguinaldoItemDto>
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext Result.success(Unit)
+        try {
+            val cleanUrl = normalizeUrl(url)
+            pushInChunks(cleanUrl, key, "aguinaldo_items", items)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun pullAguinaldoItems(
+        url: String,
+        key: String,
+        sinceTimestamp: Long
+    ): Result<List<AguinaldoItemDto>> = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = normalizeUrl(url)
+            val query = buildIncrementalOrderQuery("updated_at", sinceTimestamp)
+            val list: List<AguinaldoItemDto> = fetchAllPaged(cleanUrl, key, "aguinaldo_items", query)
             Result.success(list)
         } catch (e: Exception) {
             Result.failure(e)

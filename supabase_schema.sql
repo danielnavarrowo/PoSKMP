@@ -204,6 +204,38 @@ CREATE TABLE IF NOT EXISTS public.store_settings (
     updated_at                         BIGINT NOT NULL
 );
 
+-- 9.1 TABLA: aguinaldos (Configuración de Aguinaldos)
+CREATE TABLE IF NOT EXISTS public.aguinaldos (
+    id         TEXT PRIMARY KEY,
+    nombre     TEXT NOT NULL,
+    mano_obra  NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    activo     BOOLEAN NOT NULL DEFAULT true,
+    created_at BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint,
+    updated_at BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_aguinaldos_updated_at ON public.aguinaldos(updated_at);
+CREATE INDEX IF NOT EXISTS idx_aguinaldos_activo ON public.aguinaldos(activo);
+
+-- 9.2 TABLA: aguinaldo_items (Productos que componen cada Aguinaldo)
+CREATE TABLE IF NOT EXISTS public.aguinaldo_items (
+    id           TEXT PRIMARY KEY,
+    aguinaldo_id TEXT NOT NULL REFERENCES public.aguinaldos(id) ON DELETE CASCADE,
+    product_id   TEXT NOT NULL, -- Sin FK rígida para tolerar sincronización y bajas en catálogo
+    piezas       NUMERIC(10, 3) NOT NULL DEFAULT 1.000,
+    tipo_precio  TEXT NOT NULL DEFAULT 'REGULAR',
+    orden        INTEGER NOT NULL DEFAULT 0,
+    activo       BOOLEAN NOT NULL DEFAULT true,
+    created_at   BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint,
+    updated_at   BIGINT NOT NULL,
+    CONSTRAINT check_aguinaldo_item_tipo_precio CHECK (tipo_precio IN ('REGULAR', 'WHOLESALE', 'DELIVERY'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_aguinaldo_id ON public.aguinaldo_items(aguinaldo_id);
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_product_id ON public.aguinaldo_items(product_id);
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_activo ON public.aguinaldo_items(activo);
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_updated_at ON public.aguinaldo_items(updated_at);
+
 -- 10. TABLA: deleted_records (Registro de Eliminaciones / Tombstones para Sincronización)
 CREATE TABLE IF NOT EXISTS public.deleted_records (
     id          TEXT PRIMARY KEY,
@@ -248,6 +280,8 @@ BEGIN
             v_summary := 'Cajero eliminado: ' || COALESCE(OLD.nombre, OLD.id);
         ELSIF v_table_name = 'sales' THEN
             v_summary := 'Venta eliminada: Folio #' || COALESCE(OLD.folio::text, OLD.id) || ' ($' || COALESCE(OLD.total::text, '0') || ')';
+        ELSIF v_table_name = 'aguinaldos' THEN
+            v_summary := 'Aguinaldo eliminado: ' || COALESCE(OLD.nombre, OLD.id);
         ELSE
             v_summary := 'Registro eliminado en ' || v_table_name;
         END IF;
@@ -267,6 +301,8 @@ BEGIN
             v_summary := 'Ajustes de tienda guardados';
         ELSIF v_table_name = 'deleted_records' THEN
             v_summary := 'Baja registrada: ' || NEW.entity_type || ' (' || NEW.id || ')';
+        ELSIF v_table_name = 'aguinaldos' THEN
+            v_summary := 'Aguinaldo creado: ' || NEW.nombre || ' (Mano de obra: $' || NEW.mano_obra || ')';
         ELSE
             v_summary := 'Nuevo registro en ' || v_table_name;
         END IF;
@@ -284,6 +320,8 @@ BEGIN
             v_summary := 'Venta modificada: Folio #' || NEW.folio || ' (Estado: ' || NEW.estado || ')';
         ELSIF v_table_name = 'store_settings' THEN
             v_summary := 'Ajustes de tienda actualizados';
+        ELSIF v_table_name = 'aguinaldos' THEN
+            v_summary := 'Aguinaldo modificado: ' || NEW.nombre || ' (Activo: ' || CASE WHEN NEW.activo THEN 'Sí' ELSE 'No' END || ')';
         ELSE
             v_summary := 'Registro actualizado en ' || v_table_name;
         END IF;
@@ -325,6 +363,11 @@ FOR EACH ROW EXECUTE FUNCTION public.fn_log_remote_audit();
 DROP TRIGGER IF EXISTS trg_audit_store_settings ON public.store_settings;
 CREATE TRIGGER trg_audit_store_settings
 AFTER INSERT OR UPDATE OR DELETE ON public.store_settings
+FOR EACH ROW EXECUTE FUNCTION public.fn_log_remote_audit();
+
+DROP TRIGGER IF EXISTS trg_audit_aguinaldos ON public.aguinaldos;
+CREATE TRIGGER trg_audit_aguinaldos
+AFTER INSERT OR UPDATE OR DELETE ON public.aguinaldos
 FOR EACH ROW EXECUTE FUNCTION public.fn_log_remote_audit();
 
 -- =========================================================================
@@ -370,6 +413,16 @@ FOR EACH ROW EXECUTE FUNCTION public.prevent_stale_data_overwrite();
 DROP TRIGGER IF EXISTS trg_prevent_stale_shifts ON public.shifts;
 CREATE TRIGGER trg_prevent_stale_shifts
 BEFORE UPDATE ON public.shifts
+FOR EACH ROW EXECUTE FUNCTION public.prevent_stale_data_overwrite();
+
+DROP TRIGGER IF EXISTS trg_prevent_stale_aguinaldos ON public.aguinaldos;
+CREATE TRIGGER trg_prevent_stale_aguinaldos
+BEFORE UPDATE ON public.aguinaldos
+FOR EACH ROW EXECUTE FUNCTION public.prevent_stale_data_overwrite();
+
+DROP TRIGGER IF EXISTS trg_prevent_stale_aguinaldo_items ON public.aguinaldo_items;
+CREATE TRIGGER trg_prevent_stale_aguinaldo_items
+BEFORE UPDATE ON public.aguinaldo_items
 FOR EACH ROW EXECUTE FUNCTION public.prevent_stale_data_overwrite();
 
 -- =========================================================================
@@ -559,6 +612,28 @@ CREATE POLICY "cash_movements_insert_anon" ON public.cash_movements FOR INSERT T
 
 DROP POLICY IF EXISTS "cash_movements_update_anon" ON public.cash_movements;
 CREATE POLICY "cash_movements_update_anon" ON public.cash_movements FOR UPDATE TO anon USING (true) WITH CHECK (true);
+
+-- L) aguinaldos (Configuración de Aguinaldos - SELECT, INSERT, UPDATE para anon; service_role salta RLS)
+ALTER TABLE public.aguinaldos ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "aguinaldos_select_anon" ON public.aguinaldos;
+CREATE POLICY "aguinaldos_select_anon" ON public.aguinaldos FOR SELECT TO anon USING (true);
+
+DROP POLICY IF EXISTS "aguinaldos_insert_anon" ON public.aguinaldos;
+CREATE POLICY "aguinaldos_insert_anon" ON public.aguinaldos FOR INSERT TO anon WITH CHECK (true);
+
+DROP POLICY IF EXISTS "aguinaldos_update_anon" ON public.aguinaldos;
+CREATE POLICY "aguinaldos_update_anon" ON public.aguinaldos FOR UPDATE TO anon USING (true) WITH CHECK (true);
+
+-- M) aguinaldo_items (Partidas de Aguinaldos - SELECT, INSERT, UPDATE para anon; service_role salta RLS)
+ALTER TABLE public.aguinaldo_items ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "aguinaldo_items_select_anon" ON public.aguinaldo_items;
+CREATE POLICY "aguinaldo_items_select_anon" ON public.aguinaldo_items FOR SELECT TO anon USING (true);
+
+DROP POLICY IF EXISTS "aguinaldo_items_insert_anon" ON public.aguinaldo_items;
+CREATE POLICY "aguinaldo_items_insert_anon" ON public.aguinaldo_items FOR INSERT TO anon WITH CHECK (true);
+
+DROP POLICY IF EXISTS "aguinaldo_items_update_anon" ON public.aguinaldo_items;
+CREATE POLICY "aguinaldo_items_update_anon" ON public.aguinaldo_items FOR UPDATE TO anon USING (true) WITH CHECK (true);
 
 -- =========================================================================
 -- SCRIPT DE MIGRACIÓN PARA BASES DE DATOS SUPABASE EXISTENTES
@@ -771,6 +846,8 @@ BEGIN
             v_summary := 'Cajero eliminado: ' || COALESCE(OLD.nombre, OLD.id);
         ELSIF v_table_name = 'sales' THEN
             v_summary := 'Venta eliminada: Folio #' || COALESCE(OLD.folio::text, OLD.id) || ' ($' || COALESCE(OLD.total::text, '0') || ')';
+        ELSIF v_table_name = 'aguinaldos' THEN
+            v_summary := 'Aguinaldo eliminado: ' || COALESCE(OLD.nombre, OLD.id);
         ELSE
             v_summary := 'Registro eliminado en ' || v_table_name;
         END IF;
@@ -790,6 +867,8 @@ BEGIN
             v_summary := 'Ajustes de tienda guardados';
         ELSIF v_table_name = 'deleted_records' THEN
             v_summary := 'Baja registrada: ' || NEW.entity_type || ' (' || NEW.id || ')';
+        ELSIF v_table_name = 'aguinaldos' THEN
+            v_summary := 'Aguinaldo creado: ' || NEW.nombre || ' (Mano de obra: $' || NEW.mano_obra || ')';
         ELSE
             v_summary := 'Nuevo registro en ' || v_table_name;
         END IF;
@@ -807,6 +886,8 @@ BEGIN
             v_summary := 'Venta modificada: Folio #' || NEW.folio || ' (Estado: ' || NEW.estado || ')';
         ELSIF v_table_name = 'store_settings' THEN
             v_summary := 'Ajustes de tienda actualizados';
+        ELSIF v_table_name = 'aguinaldos' THEN
+            v_summary := 'Aguinaldo modificado: ' || NEW.nombre || ' (Activo: ' || CASE WHEN NEW.activo THEN 'Sí' ELSE 'No' END || ')';
         ELSE
             v_summary := 'Registro actualizado en ' || v_table_name;
         END IF;
@@ -1001,4 +1082,73 @@ DROP POLICY IF EXISTS "cash_movements_insert_anon" ON public.cash_movements;
 CREATE POLICY "cash_movements_insert_anon" ON public.cash_movements FOR INSERT TO anon WITH CHECK (true);
 DROP POLICY IF EXISTS "cash_movements_update_anon" ON public.cash_movements;
 CREATE POLICY "cash_movements_update_anon" ON public.cash_movements FOR UPDATE TO anon USING (true) WITH CHECK (true);
+
+-- =========================================================================
+-- MIGRACIÓN IDEMPOTENTE: MÓDULO DE AGUINALDOS (PoSKMP)
+-- =========================================================================
+CREATE TABLE IF NOT EXISTS public.aguinaldos (
+    id         TEXT PRIMARY KEY,
+    nombre     TEXT NOT NULL,
+    mano_obra  NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    activo     BOOLEAN NOT NULL DEFAULT true,
+    created_at BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint,
+    updated_at BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_aguinaldos_updated_at ON public.aguinaldos(updated_at);
+CREATE INDEX IF NOT EXISTS idx_aguinaldos_activo ON public.aguinaldos(activo);
+
+CREATE TABLE IF NOT EXISTS public.aguinaldo_items (
+    id           TEXT PRIMARY KEY,
+    aguinaldo_id TEXT NOT NULL REFERENCES public.aguinaldos(id) ON DELETE CASCADE,
+    product_id   TEXT NOT NULL,
+    piezas       NUMERIC(10, 3) NOT NULL DEFAULT 1.000,
+    tipo_precio  TEXT NOT NULL DEFAULT 'REGULAR',
+    orden        INTEGER NOT NULL DEFAULT 0,
+    activo       BOOLEAN NOT NULL DEFAULT true,
+    created_at   BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint,
+    updated_at   BIGINT NOT NULL,
+    CONSTRAINT check_aguinaldo_item_tipo_precio CHECK (tipo_precio IN ('REGULAR', 'WHOLESALE', 'DELIVERY'))
+);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'check_aguinaldo_item_tipo_precio'
+    ) THEN
+        ALTER TABLE public.aguinaldo_items
+            ADD CONSTRAINT check_aguinaldo_item_tipo_precio
+            CHECK (tipo_precio IN ('REGULAR', 'WHOLESALE', 'DELIVERY'));
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_aguinaldo_id ON public.aguinaldo_items(aguinaldo_id);
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_product_id ON public.aguinaldo_items(product_id);
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_activo ON public.aguinaldo_items(activo);
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_updated_at ON public.aguinaldo_items(updated_at);
+
+DROP TRIGGER IF EXISTS trg_audit_aguinaldos ON public.aguinaldos;
+CREATE TRIGGER trg_audit_aguinaldos AFTER INSERT OR UPDATE OR DELETE ON public.aguinaldos FOR EACH ROW EXECUTE FUNCTION public.fn_log_remote_audit();
+
+DROP TRIGGER IF EXISTS trg_prevent_stale_aguinaldos ON public.aguinaldos;
+CREATE TRIGGER trg_prevent_stale_aguinaldos BEFORE UPDATE ON public.aguinaldos FOR EACH ROW EXECUTE FUNCTION public.prevent_stale_data_overwrite();
+
+DROP TRIGGER IF EXISTS trg_prevent_stale_aguinaldo_items ON public.aguinaldo_items;
+CREATE TRIGGER trg_prevent_stale_aguinaldo_items BEFORE UPDATE ON public.aguinaldo_items FOR EACH ROW EXECUTE FUNCTION public.prevent_stale_data_overwrite();
+
+ALTER TABLE public.aguinaldos ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "aguinaldos_select_anon" ON public.aguinaldos;
+CREATE POLICY "aguinaldos_select_anon" ON public.aguinaldos FOR SELECT TO anon USING (true);
+DROP POLICY IF EXISTS "aguinaldos_insert_anon" ON public.aguinaldos;
+CREATE POLICY "aguinaldos_insert_anon" ON public.aguinaldos FOR INSERT TO anon WITH CHECK (true);
+DROP POLICY IF EXISTS "aguinaldos_update_anon" ON public.aguinaldos;
+CREATE POLICY "aguinaldos_update_anon" ON public.aguinaldos FOR UPDATE TO anon USING (true) WITH CHECK (true);
+
+ALTER TABLE public.aguinaldo_items ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "aguinaldo_items_select_anon" ON public.aguinaldo_items;
+CREATE POLICY "aguinaldo_items_select_anon" ON public.aguinaldo_items FOR SELECT TO anon USING (true);
+DROP POLICY IF EXISTS "aguinaldo_items_insert_anon" ON public.aguinaldo_items;
+CREATE POLICY "aguinaldo_items_insert_anon" ON public.aguinaldo_items FOR INSERT TO anon WITH CHECK (true);
+DROP POLICY IF EXISTS "aguinaldo_items_update_anon" ON public.aguinaldo_items;
+CREATE POLICY "aguinaldo_items_update_anon" ON public.aguinaldo_items FOR UPDATE TO anon USING (true) WITH CHECK (true);
 */

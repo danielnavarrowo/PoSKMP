@@ -252,3 +252,39 @@ data class RemoteAuditLogDto(
     val createdAt: String = ""
 )
 
+@Serializable
+data class AguinaldoDto(
+    val id: String,
+    @SerialName("nombre")
+    val name: String,
+    @SerialName("mano_obra")
+    val laborCost: Double = 0.0,
+    @SerialName("activo")
+    val isActive: Boolean = true,
+    @SerialName("created_at")
+    val createdAt: Long = 0L,
+    @SerialName("updated_at")
+    val updatedAt: Long
+)
+
+@Serializable
+data class AguinaldoItemDto(
+    val id: String,
+    @SerialName("aguinaldo_id")
+    val aguinaldoId: String,
+    @SerialName("product_id")
+    val productId: String,
+    @SerialName("piezas")
+    val pieces: Double = 1.0,
+    @SerialName("tipo_precio")
+    val priceTier: String = "REGULAR",
+    @SerialName("orden")
+    val sortOrder: Int = 0,
+    @SerialName("activo")
+    val isActive: Boolean = true,
+    @SerialName("created_at")
+    val createdAt: Long = 0L,
+    @SerialName("updated_at")
+    val updatedAt: Long
+)
+

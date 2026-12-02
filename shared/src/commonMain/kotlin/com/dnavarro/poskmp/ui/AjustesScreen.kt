@@ -16,8 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeExtendedFloatingActionButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -78,6 +81,8 @@ import com.dnavarro.poskmp.ui.ajustes.GeneralSettingsSection
 import com.dnavarro.poskmp.ui.ajustes.PricingSettingsSection
 import com.dnavarro.poskmp.ui.ajustes.SyncSettingsSection
 import com.dnavarro.poskmp.ui.ajustes.TicketSettingsSection
+import com.dnavarro.poskmp.ui.ajustes.aguinaldos.AguinaldosSection
+import com.dnavarro.poskmp.ui.ajustes.aguinaldos.AguinaldosViewModel
 import com.dnavarro.poskmp.ui.turnos.CashierManagementSection
 import com.dnavarro.poskmp.util.AdaptiveScaffoldPredictiveBackHandler
 import com.dnavarro.poskmp.util.AppConstants
@@ -88,7 +93,10 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinViewModel
 import poskmp.shared.generated.resources.Res
+import poskmp.shared.generated.resources.add
+import poskmp.shared.generated.resources.aguinaldo_new_button
 import poskmp.shared.generated.resources.back
 import poskmp.shared.generated.resources.cancel
 import poskmp.shared.generated.resources.expand_more
@@ -103,9 +111,11 @@ fun AjustesScreen(
     onNavigateToClientes: (() -> Unit)? = null,
     onNavigateToChecador: (() -> Unit)? = null,
     onNavigateToVentas: (() -> Unit)? = null,
+    onAddAguinaldoToTicket: (name: String, unitPrice: Double, unitCost: Double, quantity: Int) -> Unit = { _, _, _, _ -> },
     scrollToTopTrigger: Int = 0
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val aguinaldosViewModel = koinViewModel<AguinaldosViewModel>()
     AjustesScreen(
         modifier = modifier,
         isCompact = isCompact,
@@ -113,6 +123,8 @@ fun AjustesScreen(
         onNavigateToClientes = onNavigateToClientes,
         onNavigateToChecador = onNavigateToChecador,
         onNavigateToVentas = onNavigateToVentas,
+        onAddAguinaldoToTicket = onAddAguinaldoToTicket,
+        aguinaldosViewModel = aguinaldosViewModel,
         scrollToTopTrigger = scrollToTopTrigger,
         useDynamicColor = uiState.useDynamicColor,
         onUseDynamicColorChange = { viewModel.setUseDynamicColor(it) },
@@ -248,7 +260,7 @@ fun AjustesScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@OptIn(ExperimentalMaterial3AdaptiveApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AjustesScreen(
     modifier: Modifier = Modifier,
@@ -257,6 +269,8 @@ fun AjustesScreen(
     onNavigateToClientes: (() -> Unit)? = null,
     onNavigateToChecador: (() -> Unit)? = null,
     onNavigateToVentas: (() -> Unit)? = null,
+    onAddAguinaldoToTicket: (name: String, unitPrice: Double, unitCost: Double, quantity: Int) -> Unit = { _, _, _, _ -> },
+    aguinaldosViewModel: AguinaldosViewModel? = null,
     scrollToTopTrigger: Int = 0,
     useDynamicColor: Boolean = isDynamicColorSupported(),
     onUseDynamicColorChange: (Boolean) -> Unit = {},
@@ -403,12 +417,34 @@ fun AjustesScreen(
         scaffoldDirective = scaffoldDirective
     )
 
-    var currentCategory by rememberSaveable { mutableStateOf(initialCategory ?: AjustesCategory.GENERAL) }
+    var currentCategory by rememberSaveable {
+        mutableStateOf(
+            if (deviceRole == DeviceRole.CHECKER_ONLY && initialCategory == AjustesCategory.AGUINALDOS) {
+                AjustesCategory.GENERAL
+            } else {
+                initialCategory ?: AjustesCategory.GENERAL
+            }
+        )
+    }
 
-    LaunchedEffect(initialCategory) {
+    LaunchedEffect(initialCategory, deviceRole) {
         if (initialCategory != null) {
-            currentCategory = initialCategory
-            navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, initialCategory)
+            val resolvedCategory = if (deviceRole == DeviceRole.CHECKER_ONLY && initialCategory == AjustesCategory.AGUINALDOS) {
+                AjustesCategory.GENERAL
+            } else {
+                initialCategory
+            }
+            currentCategory = resolvedCategory
+            navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, resolvedCategory)
+        }
+    }
+
+    LaunchedEffect(deviceRole, currentCategory) {
+        if (deviceRole == DeviceRole.CHECKER_ONLY && currentCategory == AjustesCategory.AGUINALDOS) {
+            currentCategory = AjustesCategory.GENERAL
+            if (navigator.currentDestination?.pane == ListDetailPaneScaffoldRole.Detail) {
+                navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, AjustesCategory.GENERAL)
+            }
         }
     }
 
@@ -434,7 +470,7 @@ fun AjustesScreen(
         } catch (_: Exception) {}
     }
 
-    val categories = remember(isCompact) {
+    val categories = remember(isCompact, deviceRole) {
         val base = if (isCompact) {
             listOf(AjustesCategory.CLIENTES, AjustesCategory.CHECADOR) +
                     AjustesCategory.entries.filter {
@@ -449,7 +485,11 @@ fun AjustesScreen(
                         it != AjustesCategory.VENTAS
             }
         }
-        if (isAndroid()) base.filter { it != AjustesCategory.COPIA_SEGURIDAD } else base
+        base.filter { category ->
+            val androidAllowed = !isAndroid() || category != AjustesCategory.COPIA_SEGURIDAD
+            val roleAllowed = deviceRole != DeviceRole.CHECKER_ONLY || category != AjustesCategory.AGUINALDOS
+            androidAllowed && roleAllowed
+        }
     }
 
     ListDetailPaneScaffold(
@@ -640,6 +680,12 @@ fun AjustesScreen(
         },
         detailPane = {
             val detailScrollBehavior = if (!isListAndDetailVisible) TopAppBarDefaults.enterAlwaysScrollBehavior() else null
+            val isAguinaldosSelected = currentCategory == AjustesCategory.AGUINALDOS && deviceRole != DeviceRole.CHECKER_ONLY
+            val activeAguinaldosViewModel = if (isAguinaldosSelected) {
+                aguinaldosViewModel ?: koinViewModel()
+            } else {
+                null
+            }
             AnimatedPane(modifier = Modifier.fillMaxSize()) {
                 Scaffold(
                     modifier = Modifier
@@ -679,6 +725,27 @@ fun AjustesScreen(
                             )
                         }
                     },
+                    floatingActionButton = {
+                        if (isAguinaldosSelected && activeAguinaldosViewModel != null) {
+                            if (isCompact) {
+                                ExtendedFloatingActionButton(
+                                    onClick = { activeAguinaldosViewModel.openCreateDialog() },
+                                    icon = { Icon(painter = painterResource(Res.drawable.add), contentDescription = null) },
+                                    text = { Text(stringResource(Res.string.aguinaldo_new_button)) },
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                LargeExtendedFloatingActionButton(
+                                    onClick = { activeAguinaldosViewModel.openCreateDialog() },
+                                    icon = { Icon(painter = painterResource(Res.drawable.add), contentDescription = null) },
+                                    text = { Text(stringResource(Res.string.aguinaldo_new_button)) },
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                    },
                     containerColor = MaterialTheme.colorScheme.background
                 ) { innerPadding ->
                     val pullToRefreshState = rememberPullToRefreshState()
@@ -697,6 +764,27 @@ fun AjustesScreen(
                             .fillMaxSize()
                             .padding(top = innerPadding.calculateTopPadding())
                     ) {
+                        if (isAguinaldosSelected && activeAguinaldosViewModel != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = innerPadding.calculateBottomPadding())
+                                    .padding(horizontal = if (isListAndDetailVisible) 24.dp else 16.dp)
+                            ) {
+                                AjustesDetailHeader(
+                                    currentCategory = currentCategory,
+                                    isListAndDetailVisible = isListAndDetailVisible
+                                )
+                                AguinaldosSection(
+                                    viewModel = activeAguinaldosViewModel,
+                                    isCompact = isCompact,
+                                    onAddAguinaldoToTicket = onAddAguinaldoToTicket,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                )
+                            }
+                        } else {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -705,52 +793,17 @@ fun AjustesScreen(
                                 .padding(horizontal = if (isListAndDetailVisible) 24.dp else 16.dp)
                                 .padding(bottom = if (isCompact) 64.dp else 32.dp)
                         ) {
-                            if (isListAndDetailVisible) {
-                                Spacer(modifier = Modifier.height(20.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.primaryContainer,
-                                                MaterialTheme.shapes.small
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(currentCategory.icon),
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(26.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(16.dp))
-                                    Column {
-                                        Text(
-                                            text = stringResource(currentCategory.titleRes),
-                                            fontWeight = FontWeight.ExtraBold,
-                                            style = MaterialTheme.typography.headlineSmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = stringResource(currentCategory.subtitleRes),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            } else {
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
+                            AjustesDetailHeader(
+                                currentCategory = currentCategory,
+                                isListAndDetailVisible = isListAndDetailVisible
+                            )
 
                             when (currentCategory) {
                                 AjustesCategory.CLIENTES,
                                 AjustesCategory.CHECADOR,
-                                AjustesCategory.VENTAS -> {
-                                    // Handled directly from list
+                                AjustesCategory.VENTAS,
+                                AjustesCategory.AGUINALDOS -> {
+                                    // Handled directly or in non-scrolling container above
                                 }
 
                                 AjustesCategory.GENERAL -> {
@@ -926,9 +979,57 @@ fun AjustesScreen(
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
         }
     )
+}
+
+@Composable
+private fun AjustesDetailHeader(
+    currentCategory: AjustesCategory,
+    isListAndDetailVisible: Boolean
+) {
+    if (isListAndDetailVisible) {
+        Spacer(modifier = Modifier.height(20.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(
+                        MaterialTheme.colorScheme.primaryContainer,
+                        MaterialTheme.shapes.small
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(currentCategory.icon),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+            Column {
+                Text(
+                    text = stringResource(currentCategory.titleRes),
+                    fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(currentCategory.subtitleRes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    } else {
+        Spacer(modifier = Modifier.height(8.dp))
+    }
 }

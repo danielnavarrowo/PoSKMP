@@ -264,7 +264,7 @@ fun TicketSection(
                 ) {
                     IconButton(
                         onClick = onApplyItemWholesaleClick,
-                        enabled = cartItems.isNotEmpty()
+                        enabled = cartItems.isNotEmpty() && currentSelectedItem?.isPriceLocked != true
                     ) {
                         Icon(
                             painter = painterResource(Res.drawable.price),
@@ -294,7 +294,7 @@ fun TicketSection(
                 ) {
                     IconButton(
                         onClick = onApplyWholesaleClick,
-                        enabled = cartItems.isNotEmpty()
+                        enabled = cartItems.any { !it.isPriceLocked }
                     ) {
                         Icon(
                             painter = painterResource(Res.drawable.wholesale_ticket),
@@ -1061,7 +1061,7 @@ private fun ItemPriceTierBadge(
     val hasPriceDiff = item.product.precio != item.originalPrice
     val isWholesale = item.appliedTier == PriceTier.WHOLESALE || (item.product.precio == item.product.precio_mayoreo && item.product.precio_mayoreo > 0.0)
 
-    if (hasPriceDiff) {
+    if (!item.isPriceLocked && hasPriceDiff) {
         val (badgeText, badgeBg, badgeFg) = if (isWholesale) {
             Triple(
                 stringResource(Res.string.wholesale_badge),

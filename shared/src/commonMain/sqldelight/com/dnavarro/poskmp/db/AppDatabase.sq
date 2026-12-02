@@ -1089,3 +1089,159 @@ FROM customer_payments
 WHERE UPPER(TRIM(metodo_pago)) = 'EFECTIVO'
   AND created_at >= :startTime
   AND (:endTime IS NULL OR created_at <= :endTime);
+
+-- ============================================
+-- AGUINALDOS TABLES & QUERIES
+-- ============================================
+
+CREATE TABLE aguinaldos (
+    id         TEXT    PRIMARY KEY NOT NULL,
+    nombre     TEXT    NOT NULL COLLATE NOCASE,
+    mano_obra  REAL    NOT NULL DEFAULT 0.0,
+    activo     INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    sync_state TEXT    NOT NULL DEFAULT 'PENDING_INSERT'
+);
+
+CREATE INDEX idx_aguinaldos_activo ON aguinaldos(activo);
+CREATE INDEX idx_aguinaldos_updated_at ON aguinaldos(updated_at);
+CREATE INDEX idx_aguinaldos_nombre ON aguinaldos(nombre COLLATE NOCASE);
+
+CREATE TABLE aguinaldo_items (
+    id           TEXT    PRIMARY KEY NOT NULL,
+    aguinaldo_id TEXT    NOT NULL,
+    product_id   TEXT    NOT NULL,
+    piezas       REAL    NOT NULL DEFAULT 1.0,
+    tipo_precio  TEXT    NOT NULL DEFAULT 'REGULAR',
+    orden        INTEGER NOT NULL DEFAULT 0,
+    activo       INTEGER NOT NULL DEFAULT 1,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    sync_state   TEXT    NOT NULL DEFAULT 'PENDING_INSERT',
+    FOREIGN KEY (aguinaldo_id) REFERENCES aguinaldos(id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_aguinaldo_items_aguinaldo_id ON aguinaldo_items(aguinaldo_id);
+CREATE INDEX idx_aguinaldo_items_product_id ON aguinaldo_items(product_id);
+CREATE INDEX idx_aguinaldo_items_activo ON aguinaldo_items(activo);
+CREATE INDEX idx_aguinaldo_items_updated_at ON aguinaldo_items(updated_at);
+
+-- Aguinaldos Queries
+selectActiveAguinaldos:
+SELECT * FROM aguinaldos WHERE activo = 1 ORDER BY nombre ASC, created_at ASC;
+
+selectAllAguinaldos:
+SELECT * FROM aguinaldos ORDER BY nombre ASC, created_at ASC;
+
+selectAllAguinaldoIds:
+SELECT id FROM aguinaldos;
+
+selectAguinaldoById:
+SELECT * FROM aguinaldos WHERE id = ?;
+
+selectUnsyncedAguinaldos:
+SELECT * FROM aguinaldos WHERE sync_state != 'SYNCED';
+
+insertAguinaldo:
+INSERT INTO aguinaldos (
+    id, nombre, mano_obra, activo, created_at, updated_at, sync_state
+) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    nombre = excluded.nombre,
+    mano_obra = excluded.mano_obra,
+    activo = excluded.activo,
+    created_at = excluded.created_at,
+    updated_at = excluded.updated_at,
+    sync_state = excluded.sync_state;
+
+softDeleteAguinaldo:
+UPDATE aguinaldos
+SET activo = 0,
+    updated_at = ?,
+    sync_state = CASE WHEN sync_state = 'PENDING_INSERT' THEN 'PENDING_INSERT' ELSE 'PENDING_UPDATE' END
+WHERE id = ?;
+
+updateAguinaldoSyncState:
+UPDATE aguinaldos SET sync_state = ? WHERE id = ?;
+
+upsertSyncedAguinaldo:
+INSERT INTO aguinaldos (
+    id, nombre, mano_obra, activo, created_at, updated_at, sync_state
+) VALUES (?, ?, ?, ?, ?, ?, 'SYNCED')
+ON CONFLICT(id) DO UPDATE SET
+    nombre = excluded.nombre,
+    mano_obra = excluded.mano_obra,
+    activo = excluded.activo,
+    created_at = excluded.created_at,
+    updated_at = excluded.updated_at,
+    sync_state = 'SYNCED';
+
+deleteAllAguinaldos:
+DELETE FROM aguinaldos;
+
+-- Aguinaldo Items Queries
+selectActiveAguinaldoItems:
+SELECT * FROM aguinaldo_items WHERE activo = 1 ORDER BY orden ASC, created_at ASC, id ASC;
+
+selectActiveItemsByAguinaldoId:
+SELECT * FROM aguinaldo_items WHERE aguinaldo_id = ? AND activo = 1 ORDER BY orden ASC, created_at ASC, id ASC;
+
+selectAllItemsByAguinaldoId:
+SELECT * FROM aguinaldo_items WHERE aguinaldo_id = ? ORDER BY orden ASC, created_at ASC, id ASC;
+
+selectAguinaldoItemById:
+SELECT * FROM aguinaldo_items WHERE id = ?;
+
+selectUnsyncedAguinaldoItems:
+SELECT * FROM aguinaldo_items WHERE sync_state != 'SYNCED';
+
+insertAguinaldoItem:
+INSERT INTO aguinaldo_items (
+    id, aguinaldo_id, product_id, piezas, tipo_precio, orden, activo, created_at, updated_at, sync_state
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    aguinaldo_id = excluded.aguinaldo_id,
+    product_id = excluded.product_id,
+    piezas = excluded.piezas,
+    tipo_precio = excluded.tipo_precio,
+    orden = excluded.orden,
+    activo = excluded.activo,
+    created_at = excluded.created_at,
+    updated_at = excluded.updated_at,
+    sync_state = excluded.sync_state;
+
+softDeleteAguinaldoItem:
+UPDATE aguinaldo_items
+SET activo = 0,
+    updated_at = ?,
+    sync_state = CASE WHEN sync_state = 'PENDING_INSERT' THEN 'PENDING_INSERT' ELSE 'PENDING_UPDATE' END
+WHERE id = ?;
+
+softDeleteItemsByAguinaldoId:
+UPDATE aguinaldo_items
+SET activo = 0,
+    updated_at = ?,
+    sync_state = CASE WHEN sync_state = 'PENDING_INSERT' THEN 'PENDING_INSERT' ELSE 'PENDING_UPDATE' END
+WHERE aguinaldo_id = ? AND activo = 1;
+
+updateAguinaldoItemSyncState:
+UPDATE aguinaldo_items SET sync_state = ? WHERE id = ?;
+
+upsertSyncedAguinaldoItem:
+INSERT INTO aguinaldo_items (
+    id, aguinaldo_id, product_id, piezas, tipo_precio, orden, activo, created_at, updated_at, sync_state
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'SYNCED')
+ON CONFLICT(id) DO UPDATE SET
+    aguinaldo_id = excluded.aguinaldo_id,
+    product_id = excluded.product_id,
+    piezas = excluded.piezas,
+    tipo_precio = excluded.tipo_precio,
+    orden = excluded.orden,
+    activo = excluded.activo,
+    created_at = excluded.created_at,
+    updated_at = excluded.updated_at,
+    sync_state = 'SYNCED';
+
+deleteAllAguinaldoItems:
+DELETE FROM aguinaldo_items;

@@ -14,6 +14,8 @@ class ResetAppToFactoryDefaultsUseCase(
             // 1. Wipe all database tables within a transaction
             database.transaction {
                 val queries = database.appDatabaseQueries
+                queries.deleteAllAguinaldoItems()
+                queries.deleteAllAguinaldos()
                 queries.deleteAllCashMovements()
                 queries.deleteAllShifts()
                 queries.deleteAllCashiers()

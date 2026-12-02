@@ -223,7 +223,8 @@ data class CartItem(
     val originalPrice: Double = product.precio,
     val isManualWholesale: Boolean? = null,
     val appliedTier: PriceTier = PriceTier.RETAIL,
-    val manualTier: PriceTier? = null
+    val manualTier: PriceTier? = null,
+    val isPriceLocked: Boolean = false
 )
 
 @Suppress("UnusedMaterial3ScaffoldPaddingParameter")
@@ -687,6 +688,21 @@ fun VentaScreen(
             val minTicketWidth = AdaptiveBreakpoints.VentaMinTicketWidth
             val splitterWidth = AdaptiveBreakpoints.VentaSplitterWidth
             val isTwoPaneWide = totalWidth >= AdaptiveBreakpoints.VentaTwoPaneMinWidth && !isCompact
+
+            LaunchedEffect(uiState.shouldOpenTicketPane, isTwoPaneWide) {
+                if (uiState.shouldOpenTicketPane) {
+                    if (!isTwoPaneWide) {
+                        if (isAndroid()) {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                        }
+                        if (navigator.currentDestination?.pane != ThreePaneScaffoldRole.Secondary) {
+                            navigator.navigateTo(ThreePaneScaffoldRole.Secondary)
+                        }
+                    }
+                    viewModel.consumeOpenTicketPane()
+                }
+            }
 
             if (isTwoPaneWide) {
                 val maxCatalogAllowed = totalWidth - minTicketWidth - splitterWidth

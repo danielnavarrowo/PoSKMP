@@ -84,7 +84,8 @@ data class VentaUiState(
     val shiftActionError: String? = null,
     val shiftActionSuccess: String? = null,
     val activeShiftMovements: List<com.dnavarro.poskmp.domain.model.CashMovement> = emptyList(),
-    val salesStats: Map<String, com.dnavarro.poskmp.domain.model.ProductSalesStats> = emptyMap()
+    val salesStats: Map<String, com.dnavarro.poskmp.domain.model.ProductSalesStats> = emptyMap(),
+    val shouldOpenTicketPane: Boolean = false
 ) {
     val rawTotal: Double
         get() = (cartItems.sumOf { (it.product.precio * it.quantity * 100.0).roundToLong() / 100.0 } * 100.0).roundToLong() / 100.0

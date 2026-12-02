@@ -1034,4 +1034,112 @@
     <string name="calculator_button">Calculadora</string>
     <string name="calculator_button_desktop">Calculadora (F6)</string>
     <string name="calculator_copied">Resultado copiado al portapapeles</string>
+
+    <!-- Aguinaldos -->
+    <string name="settings_cat_aguinaldos_title">Aguinaldos</string>
+    <string name="settings_cat_aguinaldos_subtitle">Arma aguinaldos de diferentes tipos, genera cotizaciones</string>
+    <string name="aguinaldos_screen_title">Aguinaldos</string>
+    <string name="aguinaldos_screen_subtitle">Configura aguinaldos por piezas y genera cotizaciones</string>
+    <string name="aguinaldos_search_placeholder">Buscar aguinaldo por nombre...</string>
+    <string name="aguinaldos_empty_title">No hay aguinaldos configurados</string>
+    <string name="aguinaldos_empty_subtitle">Crea un aguinaldo para combinar productos por caja o paquete, calcular costos y generar cotizaciones.</string>
+    <string name="aguinaldos_empty_search">No se encontraron aguinaldos para \"%1$s\"</string>
+    <string name="aguinaldo_new_button">Nuevo aguinaldo</string>
+    <string name="aguinaldo_new_fab_desc">Crear nuevo aguinaldo</string>
+    <string name="aguinaldo_items_count_fmt">%1$d producto(s) • %2$s pzas</string>
+    <string name="aguinaldo_card_sale_price_fmt">$%1$s</string>
+    <string name="aguinaldo_card_subtotal_fmt">Productos: $%1$s</string>
+    <string name="aguinaldo_card_cost_fmt">Costo: $%1$s</string>
+    <string name="aguinaldo_card_profit_fmt">Ganancia: $%1$s</string>
+    <string name="aguinaldo_card_labor_fmt">Mano de obra: $%1$s</string>
+    <string name="aguinaldo_quote_action">Cotizar</string>
+
+    <!-- Creación y Edición de Aguinaldos -->
+    <string name="aguinaldo_create_title">Nuevo Aguinaldo</string>
+    <string name="aguinaldo_edit_title">Editar Aguinaldo</string>
+    <string name="aguinaldo_step_1_subtitle">Paso 1 de 2 • Nombre y selección de productos</string>
+    <string name="aguinaldo_step_2_subtitle">Paso 2 de 2 • Piezas, precios y mano de obra</string>
+    <string name="aguinaldo_selected_count_fmt">%1$d seleccionado(s)</string>
+    <string name="aguinaldo_name_label">Nombre del aguinaldo*</string>
+    <string name="aguinaldo_name_placeholder">Ej. Aguinaldo Navideño Chico</string>
+    <string name="aguinaldo_labor_cost_label">Mano de obra ($)</string>
+    <string name="aguinaldo_labor_cost_hint">Costo adicional por mano de obra (0 si no aplica)</string>
+    <string name="aguinaldo_products_section_title">Productos incluidos (%1$d)</string>
+    <string name="aguinaldo_add_product_button">Agregar producto</string>
+    <string name="aguinaldo_no_products_selected">Aún no agregas productos a este aguinaldo.</string>
+    <string name="aguinaldo_pieces_in_aguinaldo_label">Piezas</string>
+    <string name="aguinaldo_product_package_pieces_fmt">Contiene %1$s pzas</string>
+    <string name="aguinaldo_tier_label">Nivel de precio</string>
+    <string name="aguinaldo_tier_regular">P. Venta</string>
+    <string name="aguinaldo_tier_wholesale">Mayoreo</string>
+    <string name="aguinaldo_tier_delivery">Domicilio</string>
+    <string name="aguinaldo_tier_fallback_badge">Usa Regular (sin precio %1$s)</string>
+    <string name="aguinaldo_product_missing_label">Producto no disponible</string>
+    <string name="aguinaldo_product_missing_badge">Producto eliminado o inactivo</string>
+    <string name="aguinaldo_proportional_subtotal_fmt">Subtotal: $%1$s</string>
+    <string name="aguinaldo_summary_title">Resumen del Aguinaldo</string>
+    <string name="aguinaldo_products_subtotal_label">Subtotal productos</string>
+    <string name="aguinaldo_labor_summary_label">Mano de obra</string>
+    <string name="aguinaldo_total_cost_label">Costo total</string>
+    <string name="aguinaldo_profit_label">Ganancia estimada</string>
+    <string name="aguinaldo_final_price_label">Precio de venta final</string>
+
+    <!-- Selector de Productos para Aguinaldo -->
+    <string name="aguinaldo_picker_title">Seleccionar producto</string>
+    <string name="aguinaldo_picker_search_placeholder">Buscar producto por nombre o código...</string>
+    <string name="aguinaldo_picker_package_info_fmt">Venta: $%1$s • %2$s pzas</string>
+    <string name="aguinaldo_picker_already_added">Ya agregado</string>
+    <string name="aguinaldo_picker_empty">No hay productos disponibles para agregar.</string>
+
+    <!-- Confirmación de Eliminación de Aguinaldo -->
+    <string name="aguinaldo_delete_title">Eliminar aguinaldo</string>
+    <string name="aguinaldo_delete_confirm_fmt">¿Estás seguro de que deseas eliminar \"%1$s\"? Esta acción no se puede deshacer.</string>
+
+    <!-- Cotización y Recibo Digital de Aguinaldo -->
+    <string name="aguinaldo_quote_title">Cotizar Aguinaldo</string>
+    <string name="aguinaldo_quote_quantity_label">Cantidad de aguinaldos</string>
+    <string name="aguinaldo_quote_quantity_placeholder">Ej. 100</string>
+    <string name="aguinaldo_quote_breakdown_title">Cálculo de paquetes y piezas</string>
+    <string name="aguinaldo_quote_required_pieces_fmt">Requiere %1$s pzas (%2$s pza/ag)</string>
+    <string name="aguinaldo_quote_packages_needed_fmt">%1$d paquete(s)</string>
+    <string name="aguinaldo_quote_leftover_pieces_fmt">Sobran %1$s pzas</string>
+    <string name="aguinaldo_quote_no_leftover">Sin sobrantes</string>
+    <string name="aguinaldo_quote_unit_price_label">Precio por aguinaldo</string>
+    <string name="aguinaldo_quote_total_to_charge_label">Total a cobrar</string>
+    <string name="aguinaldo_quote_total_cost_label">Costo total estimado</string>
+    <string name="aguinaldo_quote_total_profit_label">Ganancia total estimada</string>
+    <string name="aguinaldo_quote_receipt_tab">Recibo digital</string>
+    <string name="aguinaldo_quote_summary_tab">Desglose</string>
+    <string name="aguinaldo_quote_generate_receipt_button">Ver recibo de cotización</string>
+    <string name="aguinaldo_quote_print_button">Imprimir</string>
+    <string name="aguinaldo_quote_share_button">Compartir</string>
+    <string name="aguinaldo_quote_copy_button">Copiar texto</string>
+    <string name="aguinaldo_quote_save_png_button">Guardar PNG</string>
+    <string name="aguinaldo_quote_add_to_ticket_button">Agregar al ticket</string>
+
+    <!-- Mensajes y Validaciones de Aguinaldos -->
+    <string name="aguinaldo_error_name_required">Ingresa un nombre para el aguinaldo.</string>
+    <string name="aguinaldo_error_no_items">Agrega al menos un producto al aguinaldo.</string>
+    <string name="aguinaldo_error_invalid_pieces">Las piezas de cada producto deben ser mayores a 0.</string>
+    <string name="aguinaldo_error_invalid_labor">La mano de obra no puede ser negativa.</string>
+    <string name="aguinaldo_error_invalid_quantity">Ingresa una cantidad de aguinaldos mayor a 0.</string>
+    <string name="aguinaldo_saved_message">Aguinaldo guardado correctamente.</string>
+    <string name="aguinaldo_deleted_message">Aguinaldo eliminado.</string>
+    <string name="aguinaldo_quote_copied_message">Cotización copiada al portapapeles.</string>
+    <string name="aguinaldo_quote_shared_message">Cotización lista para compartir.</string>
+    <string name="aguinaldo_quote_saved_image_fmt">Imagen guardada: %1$s</string>
+    <string name="aguinaldo_quote_print_success">Cotización enviada a la impresora.</string>
+    <string name="aguinaldo_quote_print_error">No se pudo imprimir la cotización: %1$s</string>
+    <string name="aguinaldo_quote_share_error">No se pudo compartir la cotización: %1$s</string>
+    <string name="aguinaldo_added_to_ticket_fmt">Se agregaron %1$d × %2$s al ticket.</string>
+    <string name="aguinaldo_quote_printing_button">Imprimiendo...</string>
+    <string name="aguinaldo_saving_button">Guardando...</string>
+    <string name="aguinaldo_deleting_button">Eliminando...</string>
+    <string name="aguinaldo_quote_packages_na">N/D</string>
+    <string name="aguinaldo_picker_extra_prices_fmt">Mayoreo: $%1$s • Domicilio: $%2$s</string>
+    <string name="aguinaldo_quote_missing_product_warning">Uno o más productos de este aguinaldo fueron eliminados o están inactivos.</string>
+    <string name="aguinaldo_quote_deleted_warning">Este aguinaldo fue eliminado y ya no está disponible para agregar al ticket.</string>
+    <string name="aguinaldo_error_save_failed">No se pudo guardar el aguinaldo.</string>
+    <string name="aguinaldo_error_delete_failed">No se pudo eliminar el aguinaldo.</string>
+    <string name="aguinaldo_error_unknown">Error desconocido</string>
 </resources>

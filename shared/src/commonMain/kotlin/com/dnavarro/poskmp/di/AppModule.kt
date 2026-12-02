@@ -1,6 +1,8 @@
 package com.dnavarro.poskmp.di
 
 import app.cash.sqldelight.db.SqlDriver
+import com.dnavarro.poskmp.data.AguinaldoRepository
+import com.dnavarro.poskmp.data.AguinaldoRepositoryImpl
 import com.dnavarro.poskmp.data.CustomerRepository
 import com.dnavarro.poskmp.data.CustomerRepositoryImpl
 import com.dnavarro.poskmp.data.ProductRepository
@@ -15,10 +17,12 @@ import com.dnavarro.poskmp.data.backup.BackupRepository
 import com.dnavarro.poskmp.data.backup.BackupRepositoryImpl
 import com.dnavarro.poskmp.data.backup.DatabaseBackupDriver
 import com.dnavarro.poskmp.data.getDataStore
+import com.dnavarro.poskmp.data.source.local.AguinaldoLocalDataSource
 import com.dnavarro.poskmp.data.source.local.CustomerLocalDataSource
 import com.dnavarro.poskmp.data.source.local.ProductLocalDataSource
 import com.dnavarro.poskmp.data.source.local.SaleLocalDataSource
 import com.dnavarro.poskmp.data.source.local.ShiftLocalDataSource
+import com.dnavarro.poskmp.data.source.local.SqlDelightAguinaldoLocalDataSource
 import com.dnavarro.poskmp.data.source.local.SqlDelightCustomerDataSource
 import com.dnavarro.poskmp.data.source.local.SqlDelightProductDataSource
 import com.dnavarro.poskmp.data.source.local.SqlDelightSaleDataSource
@@ -53,9 +57,14 @@ import com.dnavarro.poskmp.domain.usecase.DeleteCashierUseCase
 import com.dnavarro.poskmp.domain.usecase.ResetAppToFactoryDefaultsUseCase
 import com.dnavarro.poskmp.domain.usecase.SaveCustomerUseCase
 import com.dnavarro.poskmp.domain.usecase.SaveProductUseCase
+import com.dnavarro.poskmp.domain.usecase.DeleteAguinaldoUseCase
+import com.dnavarro.poskmp.domain.usecase.ObserveComputedAguinaldosUseCase
+import com.dnavarro.poskmp.domain.usecase.QuoteAguinaldoUseCase
+import com.dnavarro.poskmp.domain.usecase.SaveAguinaldoUseCase
 import com.dnavarro.poskmp.printer.ReceiptPrinter
 import com.dnavarro.poskmp.printer.createReceiptPrinter
 import com.dnavarro.poskmp.ui.ajustes.AjustesViewModel
+import com.dnavarro.poskmp.ui.ajustes.aguinaldos.AguinaldosViewModel
 import com.dnavarro.poskmp.ui.clientes.ClientesViewModel
 import com.dnavarro.poskmp.ui.productos.ProductosViewModel
 import com.dnavarro.poskmp.ui.venta.VentaViewModel
@@ -88,6 +97,8 @@ val dataModule = module {
     singleOf(::BackupRepositoryImpl) bind BackupRepository::class
     singleOf(::SqlDelightShiftDataSource) bind ShiftLocalDataSource::class
     singleOf(::ShiftRepositoryImpl) bind ShiftRepository::class
+    singleOf(::SqlDelightAguinaldoLocalDataSource) bind AguinaldoLocalDataSource::class
+    singleOf(::AguinaldoRepositoryImpl) bind AguinaldoRepository::class
 }
 
 val domainModule = module {
@@ -114,6 +125,10 @@ val domainModule = module {
     factoryOf(::DeleteCashierUseCase)
     factoryOf(::ResetAppToFactoryDefaultsUseCase)
     factoryOf(::CancelSaleUseCase)
+    factoryOf(::ObserveComputedAguinaldosUseCase)
+    factoryOf(::SaveAguinaldoUseCase)
+    factoryOf(::DeleteAguinaldoUseCase)
+    factoryOf(::QuoteAguinaldoUseCase)
 }
 
 val viewModelModule = module {
@@ -121,6 +136,7 @@ val viewModelModule = module {
     viewModelOf(::VentaViewModel)
     viewModelOf(::ClientesViewModel)
     viewModelOf(::AjustesViewModel)
+    viewModelOf(::AguinaldosViewModel)
     viewModelOf(::VentasViewModel)
 }
 

@@ -269,46 +269,126 @@ actual fun pickDirectory(
 }
 
 object AndroidSaveFileHandler {
-    var content: String? = null
-    var defaultFileName: String? = null
-    var onSuccess: (() -> Unit)? = null
-    var onError: ((String) -> Unit)? = null
+    class SaveRequest(
+        val content: String? = null,
+        val binaryContent: ByteArray? = null,
+        val mimeType: String = "text/comma-separated-values",
+        val defaultFileName: String? = null,
+        val onSuccess: (() -> Unit)? = null,
+        val onError: ((String) -> Unit)? = null
+    )
+
+    private val nextRequestId = java.util.concurrent.atomic.AtomicLong(1L)
+    private val pendingRequests = java.util.concurrent.ConcurrentHashMap<Long, SaveRequest>()
+
+    fun enqueue(request: SaveRequest): Long {
+        val id = nextRequestId.getAndIncrement()
+        pendingRequests[id] = request
+        return id
+    }
+
+    fun get(requestId: Long): SaveRequest? = pendingRequests[requestId]
+
+    fun remove(requestId: Long): SaveRequest? = pendingRequests.remove(requestId)
 }
 
 class SaveFileHelperActivity : ComponentActivity() {
 
-    private val createDocumentLauncher = registerForActivityResult(
+    companion object {
+        const val EXTRA_REQUEST_ID = "extra_request_id"
+        private const val INVALID_REQUEST_ID = -1L
+    }
+
+    private val createCsvDocumentLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("text/comma-separated-values")
     ) { uri ->
+        handleDocumentResult(uri)
+    }
+
+    private val createPngDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        handleDocumentResult(uri)
+    }
+
+    private fun currentRequestId(): Long =
+        intent?.getLongExtra(EXTRA_REQUEST_ID, INVALID_REQUEST_ID) ?: INVALID_REQUEST_ID
+
+    private fun handleDocumentResult(uri: android.net.Uri?) {
+        val requestId = currentRequestId()
+        val request = if (requestId != INVALID_REQUEST_ID) {
+            AndroidSaveFileHandler.remove(requestId)
+        } else {
+            null
+        }
+
+        if (request == null) {
+            finish()
+            return
+        }
+
+        val successCallback = request.onSuccess
+        val errorCallback = request.onError
+        val textContent = request.content
+        val binary = request.binaryContent
+
         if (uri != null) {
             try {
                 contentResolver.openOutputStream(uri)?.use { outputStream ->
-                    val contentStr = AndroidSaveFileHandler.content ?: ""
-                    outputStream.write(contentStr.toByteArray(Charsets.UTF_8))
-                }
-                AndroidSaveFileHandler.onSuccess?.invoke()
+                    if (binary != null) {
+                        outputStream.write(binary)
+                    } else {
+                        val contentStr = textContent ?: ""
+                        outputStream.write(contentStr.toByteArray(Charsets.UTF_8))
+                    }
+                    outputStream.flush()
+                } ?: throw IllegalStateException("No se pudo abrir el archivo de destino.")
+                successCallback?.invoke()
             } catch (e: Exception) {
-                AndroidSaveFileHandler.onError?.invoke("Error al guardar archivo: ${e.message.orEmpty()}")
+                errorCallback?.invoke("Error al guardar archivo: ${e.message.orEmpty()}")
             }
         } else {
-            AndroidSaveFileHandler.onError?.invoke("Operación cancelada por el usuario.")
+            errorCallback?.invoke("Operación cancelada por el usuario.")
         }
         finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        
-        val defaultName = AndroidSaveFileHandler.defaultFileName ?: "productos_exportados.csv"
-        createDocumentLauncher.launch(defaultName)
+
+        val requestId = currentRequestId()
+        val request = if (requestId != INVALID_REQUEST_ID) {
+            AndroidSaveFileHandler.get(requestId)
+        } else {
+            null
+        }
+        if (request == null) {
+            finish()
+            return
+        }
+
+        if (savedInstanceState == null) {
+            val isBinaryPng = request.binaryContent != null ||
+                request.mimeType == "image/png"
+            val defaultName = request.defaultFileName
+                ?: if (isBinaryPng) "cotizacion_aguinaldo.png" else "productos_exportados.csv"
+
+            if (isBinaryPng) {
+                createPngDocumentLauncher.launch(defaultName)
+            } else {
+                createCsvDocumentLauncher.launch(defaultName)
+            }
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        AndroidSaveFileHandler.content = null
-        AndroidSaveFileHandler.defaultFileName = null
-        AndroidSaveFileHandler.onSuccess = null
-        AndroidSaveFileHandler.onError = null
+        if (isFinishing) {
+            val requestId = currentRequestId()
+            if (requestId != INVALID_REQUEST_ID) {
+                AndroidSaveFileHandler.remove(requestId)
+            }
+        }
     }
 }
 
@@ -324,15 +404,26 @@ actual fun saveFile(
         return
     }
 
-    AndroidSaveFileHandler.content = content
-    AndroidSaveFileHandler.defaultFileName = defaultFileName
-    AndroidSaveFileHandler.onSuccess = onSuccess
-    AndroidSaveFileHandler.onError = onError
+    val requestId = AndroidSaveFileHandler.enqueue(
+        AndroidSaveFileHandler.SaveRequest(
+            content = content,
+            mimeType = "text/comma-separated-values",
+            defaultFileName = defaultFileName,
+            onSuccess = onSuccess,
+            onError = onError
+        )
+    )
 
     val intent = Intent(context, SaveFileHelperActivity::class.java).apply {
+        putExtra(SaveFileHelperActivity.EXTRA_REQUEST_ID, requestId)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    context.startActivity(intent)
+    try {
+        context.startActivity(intent)
+    } catch (e: Exception) {
+        AndroidSaveFileHandler.remove(requestId)
+        onError("No se pudo abrir el selector de archivos: ${e.message ?: "error desconocido"}")
+    }
 }
 
 actual suspend fun parseImportFile(

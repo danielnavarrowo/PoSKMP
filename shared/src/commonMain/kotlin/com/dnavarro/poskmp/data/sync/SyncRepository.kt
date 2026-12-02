@@ -3,6 +3,8 @@ package com.dnavarro.poskmp.data.sync
 import com.dnavarro.poskmp.data.SettingsRepository
 import com.dnavarro.poskmp.data.source.remote.SupabaseRemoteDataSource
 import com.dnavarro.poskmp.domain.model.DeviceRole
+import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoDto
+import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoItemDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashMovementDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashierDto
 import com.dnavarro.poskmp.data.source.remote.dto.CustomerDto
@@ -195,6 +197,7 @@ class SyncRepositoryImpl(
                 var totalPushed = 0
                 var totalPulled = 0
                 var earliestDeferredTimestamp: Long? = null
+                var hasDeferredAguinaldoItems = false
 
                 val deviceRole = settingsRepository.deviceRoleFlow.first()
                 val canPushCatalogAndSettings = deviceRole == DeviceRole.ADMIN
@@ -514,6 +517,60 @@ class SyncRepositoryImpl(
                 }
             }
 
+            // E4) Aguinaldos y Partidas de Aguinaldos (ADMIN y POS_CLIENT pueden sincronizar aguinaldos)
+            if (canPushSalesAndPayments) {
+                val unsyncedAguinaldos = queries.selectUnsyncedAguinaldos().executeAsList()
+                if (unsyncedAguinaldos.isNotEmpty()) {
+                    val aguinaldoDtos = unsyncedAguinaldos.map { a ->
+                        AguinaldoDto(
+                            id = a.id,
+                            name = a.nombre,
+                            laborCost = a.mano_obra,
+                            isActive = a.activo == 1L,
+                            createdAt = a.created_at,
+                            updatedAt = a.updated_at
+                        )
+                    }
+                    val pushAguinaldosResult = remoteDataSource.pushAguinaldos(url, key, aguinaldoDtos)
+                    if (pushAguinaldosResult.isFailure) {
+                        throw pushAguinaldosResult.exceptionOrNull() ?: Exception("Error al subir aguinaldos")
+                    }
+                    queries.transaction {
+                        for ((id) in unsyncedAguinaldos) {
+                            queries.updateAguinaldoSyncState(sync_state = "SYNCED", id = id)
+                        }
+                    }
+                    totalPushed += unsyncedAguinaldos.size
+                }
+
+                val unsyncedAguinaldoItems = queries.selectUnsyncedAguinaldoItems().executeAsList()
+                if (unsyncedAguinaldoItems.isNotEmpty()) {
+                    val aguinaldoItemDtos = unsyncedAguinaldoItems.map { item ->
+                        AguinaldoItemDto(
+                            id = item.id,
+                            aguinaldoId = item.aguinaldo_id,
+                            productId = item.product_id,
+                            pieces = item.piezas,
+                            priceTier = item.tipo_precio,
+                            sortOrder = item.orden.toInt(),
+                            isActive = item.activo == 1L,
+                            createdAt = item.created_at,
+                            updatedAt = item.updated_at
+                        )
+                    }
+                    val pushItemsResult = remoteDataSource.pushAguinaldoItems(url, key, aguinaldoItemDtos)
+                    if (pushItemsResult.isFailure) {
+                        throw pushItemsResult.exceptionOrNull() ?: Exception("Error al subir productos de aguinaldos")
+                    }
+                    queries.transaction {
+                        for ((id) in unsyncedAguinaldoItems) {
+                            queries.updateAguinaldoItemSyncState(sync_state = "SYNCED", id = id)
+                        }
+                    }
+                    totalPushed += unsyncedAguinaldoItems.size
+                }
+            }
+
             // F) Ajustes de Negocio (Márgenes, Redondeo, Datos de Tienda, Políticas - Solo ADMIN)
             if (canPushCatalogAndSettings) {
                 val localSettingsUpdatedAt = settingsRepository.businessSettingsUpdatedAtFlow.first()
@@ -649,6 +706,82 @@ class SyncRepositoryImpl(
                 syncRemoteProducts(queries, remoteProducts)
                 totalPulled += remoteProducts.size
             }
+
+            // 3b) Aguinaldos Remotos
+            val pulledAguinaldosResult = remoteDataSource.pullAguinaldos(url, key, lastSync)
+            if (pulledAguinaldosResult.isFailure) {
+                throw pulledAguinaldosResult.exceptionOrNull() ?: Exception("Error al descargar aguinaldos")
+            }
+            val remoteAguinaldos = pulledAguinaldosResult.getOrDefault(emptyList())
+            if (remoteAguinaldos.isNotEmpty()) {
+                queries.transaction {
+                    for ((id, name, laborCost, isActive, createdAt, updatedAt) in remoteAguinaldos) {
+                        val local = queries.selectAguinaldoById(id).executeAsOneOrNull()
+                        val shouldUpsert = local == null || if (local.sync_state != "SYNCED") {
+                            updatedAt > local.updated_at
+                        } else {
+                            forceFullSync || updatedAt >= local.updated_at
+                        }
+                        if (shouldUpsert) {
+                            val effectiveCreatedAt = local?.created_at?.takeIf { it > 0L }
+                                ?: createdAt.takeIf { it > 0L }
+                                ?: updatedAt
+                            queries.upsertSyncedAguinaldo(
+                                id = id,
+                                nombre = name,
+                                mano_obra = laborCost,
+                                activo = if (isActive) 1L else 0L,
+                                created_at = effectiveCreatedAt,
+                                updated_at = updatedAt
+                            )
+                        }
+                    }
+                }
+            }
+            totalPulled += remoteAguinaldos.size
+
+            // 3c) Partidas de Aguinaldos Remotas (Aguinaldo Items)
+            val pulledAguinaldoItemsResult = remoteDataSource.pullAguinaldoItems(url, key, lastSync)
+            if (pulledAguinaldoItemsResult.isFailure) {
+                throw pulledAguinaldoItemsResult.exceptionOrNull() ?: Exception("Error al descargar productos de aguinaldos")
+            }
+            val remoteAguinaldoItems = pulledAguinaldoItemsResult.getOrDefault(emptyList())
+            if (remoteAguinaldoItems.isNotEmpty()) {
+                val existingAguinaldoIds = queries.selectAllAguinaldoIds().executeAsList().toHashSet()
+                queries.transaction {
+                    for (remote in remoteAguinaldoItems) {
+                        if (!existingAguinaldoIds.contains(remote.aguinaldoId)) {
+                            println("WARN: Deferring aguinaldo_item id=${remote.id} due to missing parent aguinaldo_id=${remote.aguinaldoId}")
+                            earliestDeferredTimestamp = minOf(earliestDeferredTimestamp ?: Long.MAX_VALUE, remote.updatedAt)
+                            hasDeferredAguinaldoItems = true
+                            continue
+                        }
+                        val local = queries.selectAguinaldoItemById(remote.id).executeAsOneOrNull()
+                        val shouldUpsert = local == null || if (local.sync_state != "SYNCED") {
+                            remote.updatedAt > local.updated_at
+                        } else {
+                            forceFullSync || remote.updatedAt >= local.updated_at
+                        }
+                        if (shouldUpsert) {
+                            val effectiveCreatedAt = local?.created_at?.takeIf { it > 0L }
+                                ?: remote.createdAt.takeIf { it > 0L }
+                                ?: remote.updatedAt
+                            queries.upsertSyncedAguinaldoItem(
+                                id = remote.id,
+                                aguinaldo_id = remote.aguinaldoId,
+                                product_id = remote.productId,
+                                piezas = remote.pieces,
+                                tipo_precio = remote.priceTier,
+                                orden = remote.sortOrder.toLong(),
+                                activo = if (remote.isActive) 1L else 0L,
+                                created_at = effectiveCreatedAt,
+                                updated_at = remote.updatedAt
+                            )
+                        }
+                    }
+                }
+            }
+            totalPulled += remoteAguinaldoItems.size
 
             // 4) Turnos de Caja Remotos (Shifts)
             val pulledShiftsResult = remoteDataSource.pullShifts(url, key, lastSync)
@@ -927,7 +1060,11 @@ class SyncRepositoryImpl(
             // Watermark progression:
             // Advance watermark to syncStartTime (captured before network calls)
             // but do not advance past any deferred record's timestamp.
-            val targetWatermark = if (earliestDeferredTimestamp != null) {
+            // If aguinaldo_items were deferred, keep lastSync unchanged so a parent
+            // aguinaldo with an earlier updated_at than the child is still pulled next sync.
+            val targetWatermark = if (hasDeferredAguinaldoItems) {
+                lastSync
+            } else if (earliestDeferredTimestamp != null) {
                 minOf(syncStartTime, earliestDeferredTimestamp - 1L).coerceAtLeast(lastSync)
             } else {
                 syncStartTime

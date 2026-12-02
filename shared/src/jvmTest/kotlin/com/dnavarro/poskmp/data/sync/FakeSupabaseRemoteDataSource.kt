@@ -1,6 +1,8 @@
 package com.dnavarro.poskmp.data.sync
 
 import com.dnavarro.poskmp.data.source.remote.SupabaseRemoteDataSource
+import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoDto
+import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoItemDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashMovementDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashierDto
 import com.dnavarro.poskmp.data.source.remote.dto.CustomerDto
@@ -24,6 +26,8 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
     val remoteCashMovements = LinkedHashMap<String, CashMovementDto>()
     val remoteSales = LinkedHashMap<String, SaleDto>()
     val remoteSaleItems = LinkedHashMap<String, SaleItemDto>()
+    val remoteAguinaldos = LinkedHashMap<String, AguinaldoDto>()
+    val remoteAguinaldoItems = LinkedHashMap<String, AguinaldoItemDto>()
     var remoteStoreSettings: StoreSettingsDto? = null
     val remoteDeletedRecords = mutableListOf<DeletedRecordDto>()
     val remoteAuditLogs = mutableListOf<RemoteAuditLogDto>()
@@ -37,6 +41,8 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
     val pushedCashMovements = mutableListOf<CashMovementDto>()
     val pushedSales = mutableListOf<SaleDto>()
     val pushedSaleItems = mutableListOf<SaleItemDto>()
+    val pushedAguinaldos = mutableListOf<AguinaldoDto>()
+    val pushedAguinaldoItems = mutableListOf<AguinaldoItemDto>()
     val pushedStoreSettings = mutableListOf<StoreSettingsDto>()
     val pushedDeletedRecords = mutableListOf<DeletedRecordDto>()
 
@@ -58,6 +64,10 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
     var pullSalesError: Throwable? = null
     var pushSaleItemsError: Throwable? = null
     var pullSaleItemsError: Throwable? = null
+    var pushAguinaldosError: Throwable? = null
+    var pullAguinaldosError: Throwable? = null
+    var pushAguinaldoItemsError: Throwable? = null
+    var pullAguinaldoItemsError: Throwable? = null
     var pushStoreSettingsError: Throwable? = null
     var pullStoreSettingsError: Throwable? = null
     var deleteRemoteProductError: Throwable? = null
@@ -84,6 +94,10 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
     var pushSalesCallCount = 0
     var pullSaleItemsCallCount = 0
     var pushSaleItemsCallCount = 0
+    var pullAguinaldosCallCount = 0
+    var pushAguinaldosCallCount = 0
+    var pullAguinaldoItemsCallCount = 0
+    var pushAguinaldoItemsCallCount = 0
     var pullStoreSettingsCallCount = 0
     var pushStoreSettingsCallCount = 0
     var pullDeletedRecordsCallCount = 0
@@ -107,6 +121,10 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
         pullSalesError = null
         pushSaleItemsError = null
         pullSaleItemsError = null
+        pushAguinaldosError = null
+        pullAguinaldosError = null
+        pushAguinaldoItemsError = null
+        pullAguinaldoItemsError = null
         pushStoreSettingsError = null
         pullStoreSettingsError = null
         deleteRemoteProductError = null
@@ -125,6 +143,8 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
         remoteCashMovements.clear()
         remoteSales.clear()
         remoteSaleItems.clear()
+        remoteAguinaldos.clear()
+        remoteAguinaldoItems.clear()
         remoteStoreSettings = null
         remoteDeletedRecords.clear()
         remoteAuditLogs.clear()
@@ -137,6 +157,8 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
         pushedCashMovements.clear()
         pushedSales.clear()
         pushedSaleItems.clear()
+        pushedAguinaldos.clear()
+        pushedAguinaldoItems.clear()
         pushedStoreSettings.clear()
         pushedDeletedRecords.clear()
 
@@ -158,6 +180,10 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
         pushSalesCallCount = 0
         pullSaleItemsCallCount = 0
         pushSaleItemsCallCount = 0
+        pullAguinaldosCallCount = 0
+        pushAguinaldosCallCount = 0
+        pullAguinaldoItemsCallCount = 0
+        pushAguinaldoItemsCallCount = 0
         pullStoreSettingsCallCount = 0
         pushStoreSettingsCallCount = 0
         pullDeletedRecordsCallCount = 0
@@ -356,6 +382,48 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
             remoteSaleItems.values.toList()
         } else {
             remoteSaleItems.values.filter { it.createdAt > sinceTimestamp }
+        }
+        return Result.success(result)
+    }
+
+    override suspend fun pushAguinaldos(url: String, key: String, aguinaldos: List<AguinaldoDto>): Result<Unit> {
+        pushAguinaldosCallCount++
+        pushAguinaldosError?.let { return Result.failure(it) }
+        pushedAguinaldos.addAll(aguinaldos)
+        for (a in aguinaldos) {
+            remoteAguinaldos[a.id] = a
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun pullAguinaldos(url: String, key: String, sinceTimestamp: Long): Result<List<AguinaldoDto>> {
+        pullAguinaldosCallCount++
+        pullAguinaldosError?.let { return Result.failure(it) }
+        val result = if (sinceTimestamp <= 0L) {
+            remoteAguinaldos.values.toList()
+        } else {
+            remoteAguinaldos.values.filter { it.updatedAt > sinceTimestamp }
+        }
+        return Result.success(result)
+    }
+
+    override suspend fun pushAguinaldoItems(url: String, key: String, items: List<AguinaldoItemDto>): Result<Unit> {
+        pushAguinaldoItemsCallCount++
+        pushAguinaldoItemsError?.let { return Result.failure(it) }
+        pushedAguinaldoItems.addAll(items)
+        for (item in items) {
+            remoteAguinaldoItems[item.id] = item
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun pullAguinaldoItems(url: String, key: String, sinceTimestamp: Long): Result<List<AguinaldoItemDto>> {
+        pullAguinaldoItemsCallCount++
+        pullAguinaldoItemsError?.let { return Result.failure(it) }
+        val result = if (sinceTimestamp <= 0L) {
+            remoteAguinaldoItems.values.toList()
+        } else {
+            remoteAguinaldoItems.values.filter { it.updatedAt > sinceTimestamp }
         }
         return Result.success(result)
     }

@@ -156,6 +156,32 @@ object DatabaseMigrator {
                 barcode    TEXT PRIMARY KEY NOT NULL,
                 product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE
             );
+            """.trimIndent(),
+            """
+            CREATE TABLE IF NOT EXISTS aguinaldos (
+                id         TEXT    PRIMARY KEY NOT NULL,
+                nombre     TEXT    NOT NULL COLLATE NOCASE,
+                mano_obra  REAL    NOT NULL DEFAULT 0.0,
+                activo     INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                sync_state TEXT    NOT NULL DEFAULT 'PENDING_INSERT'
+            );
+            """.trimIndent(),
+            """
+            CREATE TABLE IF NOT EXISTS aguinaldo_items (
+                id           TEXT    PRIMARY KEY NOT NULL,
+                aguinaldo_id TEXT    NOT NULL,
+                product_id   TEXT    NOT NULL,
+                piezas       REAL    NOT NULL DEFAULT 1.0,
+                tipo_precio  TEXT    NOT NULL DEFAULT 'REGULAR',
+                orden        INTEGER NOT NULL DEFAULT 0,
+                activo       INTEGER NOT NULL DEFAULT 1,
+                created_at   INTEGER NOT NULL,
+                updated_at   INTEGER NOT NULL,
+                sync_state   TEXT    NOT NULL DEFAULT 'PENDING_INSERT',
+                FOREIGN KEY (aguinaldo_id) REFERENCES aguinaldos(id) ON DELETE CASCADE
+            );
             """.trimIndent()
         )
 
@@ -249,6 +275,22 @@ object DatabaseMigrator {
             driver.execute(null, "UPDATE shifts SET updated_at = COALESCE(end_time, start_time) WHERE updated_at = 0;", 0)
         } catch (_: Exception) {}
 
+        // Migrate aguinaldos columns
+        ensureColumnExists(driver, "aguinaldos", "mano_obra", "REAL NOT NULL DEFAULT 0.0")
+        ensureColumnExists(driver, "aguinaldos", "activo", "INTEGER NOT NULL DEFAULT 1")
+        ensureColumnExists(driver, "aguinaldos", "created_at", "INTEGER NOT NULL DEFAULT 0")
+        ensureColumnExists(driver, "aguinaldos", "updated_at", "INTEGER NOT NULL DEFAULT 0")
+        ensureColumnExists(driver, "aguinaldos", "sync_state", "TEXT NOT NULL DEFAULT 'PENDING_INSERT'")
+
+        // Migrate aguinaldo_items columns
+        ensureColumnExists(driver, "aguinaldo_items", "piezas", "REAL NOT NULL DEFAULT 1.0")
+        ensureColumnExists(driver, "aguinaldo_items", "tipo_precio", "TEXT NOT NULL DEFAULT 'REGULAR'")
+        ensureColumnExists(driver, "aguinaldo_items", "orden", "INTEGER NOT NULL DEFAULT 0")
+        ensureColumnExists(driver, "aguinaldo_items", "activo", "INTEGER NOT NULL DEFAULT 1")
+        ensureColumnExists(driver, "aguinaldo_items", "created_at", "INTEGER NOT NULL DEFAULT 0")
+        ensureColumnExists(driver, "aguinaldo_items", "updated_at", "INTEGER NOT NULL DEFAULT 0")
+        ensureColumnExists(driver, "aguinaldo_items", "sync_state", "TEXT NOT NULL DEFAULT 'PENDING_INSERT'")
+
         // Deduplicate duplicate names or non-empty barcodes if any before creating unique indexes
         try {
             driver.execute(null, """
@@ -298,7 +340,14 @@ object DatabaseMigrator {
             "CREATE INDEX IF NOT EXISTS idx_shifts_start_time ON shifts(start_time)",
             "CREATE INDEX IF NOT EXISTS idx_shifts_updated_at ON shifts(updated_at)",
             "CREATE INDEX IF NOT EXISTS idx_cash_movements_shift_id ON cash_movements(shift_id)",
-            "CREATE INDEX IF NOT EXISTS idx_product_barcodes_product_id ON product_barcodes(product_id)"
+            "CREATE INDEX IF NOT EXISTS idx_product_barcodes_product_id ON product_barcodes(product_id)",
+            "CREATE INDEX IF NOT EXISTS idx_aguinaldos_activo ON aguinaldos(activo)",
+            "CREATE INDEX IF NOT EXISTS idx_aguinaldos_updated_at ON aguinaldos(updated_at)",
+            "CREATE INDEX IF NOT EXISTS idx_aguinaldos_nombre ON aguinaldos(nombre COLLATE NOCASE)",
+            "CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_aguinaldo_id ON aguinaldo_items(aguinaldo_id)",
+            "CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_product_id ON aguinaldo_items(product_id)",
+            "CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_activo ON aguinaldo_items(activo)",
+            "CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_updated_at ON aguinaldo_items(updated_at)"
         )
 
         for (sql in indexStatements) {

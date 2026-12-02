@@ -5,6 +5,7 @@ import org.jetbrains.compose.resources.StringResource
 import poskmp.shared.generated.resources.Res
 import poskmp.shared.generated.resources.analytics
 import poskmp.shared.generated.resources.barcode_scanner
+import poskmp.shared.generated.resources.card_giftcard
 import poskmp.shared.generated.resources.info
 import poskmp.shared.generated.resources.light_mode
 import poskmp.shared.generated.resources.payments
@@ -13,6 +14,8 @@ import poskmp.shared.generated.resources.point_of_sale
 import poskmp.shared.generated.resources.settings
 import poskmp.shared.generated.resources.settings_cat_about_subtitle
 import poskmp.shared.generated.resources.settings_cat_about_title
+import poskmp.shared.generated.resources.settings_cat_aguinaldos_subtitle
+import poskmp.shared.generated.resources.settings_cat_aguinaldos_title
 import poskmp.shared.generated.resources.settings_cat_appearance_subtitle
 import poskmp.shared.generated.resources.settings_cat_appearance_title
 import poskmp.shared.generated.resources.settings_cat_backup_subtitle
@@ -72,6 +75,11 @@ enum class AjustesCategory(
         titleRes = Res.string.settings_cat_pricing_title,
         subtitleRes = Res.string.settings_cat_pricing_subtitle,
         icon = Res.drawable.payments
+    ),
+    AGUINALDOS(
+        titleRes = Res.string.settings_cat_aguinaldos_title,
+        subtitleRes = Res.string.settings_cat_aguinaldos_subtitle,
+        icon = Res.drawable.card_giftcard
     ),
     TICKET_IMPRESORA(
         titleRes = Res.string.settings_cat_ticket_title,

@@ -10,6 +10,7 @@ import com.dnavarro.poskmp.domain.model.CustomerDiscountType
 import com.dnavarro.poskmp.domain.model.CustomerPriceCalculator
 import com.dnavarro.poskmp.domain.model.ReceiptDocument
 import com.dnavarro.poskmp.domain.model.ReceiptItem
+import com.dnavarro.poskmp.domain.pricing.AguinaldoCalculator
 import com.dnavarro.poskmp.domain.receipt.ReceiptFormatter
 import com.dnavarro.poskmp.domain.usecase.FindProductByBarcodeUseCase
 import com.dnavarro.poskmp.domain.usecase.GetCustomersUseCase
@@ -23,11 +24,13 @@ import com.dnavarro.poskmp.ui.PriceTier
 import com.dnavarro.poskmp.ui.ProductSortField
 import com.dnavarro.poskmp.ui.ProductSortOrder
 import com.dnavarro.poskmp.util.currentTimeMillis
+import com.dnavarro.poskmp.util.generateUUID
 import com.dnavarro.poskmp.util.matchesSearchQuery
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -38,6 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 import com.dnavarro.poskmp.data.sync.SyncRepository
 import com.dnavarro.poskmp.data.sync.SyncStateEnum
@@ -79,6 +83,8 @@ class VentaViewModel(
     private val _showCustomerDialog = MutableStateFlow(false)
     private val _lastReceipt = MutableStateFlow<ReceiptDocument?>(null)
     private val _printState = MutableStateFlow(ReceiptPrintInternalState())
+    private val _shouldOpenTicketPane = MutableStateFlow(false)
+    val shouldOpenTicketPane: StateFlow<Boolean> = _shouldOpenTicketPane.asStateFlow()
 
     private val _isOpeningShift = MutableStateFlow(false)
     private val _openShiftError = MutableStateFlow<String?>(null)
@@ -338,14 +344,19 @@ class VentaViewModel(
         ) { pricingSettings, receiptSettings, shiftState ->
             Triple(pricingSettings, receiptSettings, shiftState)
         },
-        combine(syncRepository.syncState, _allActiveProductsFlow, _availableCategoriesFlow) { syncState, allActive, categories ->
-            Triple(syncState, allActive, categories)
+        combine(
+            syncRepository.syncState,
+            _allActiveProductsFlow,
+            _availableCategoriesFlow,
+            _shouldOpenTicketPane
+        ) { syncState, allActive, categories, shouldOpenTicketPane ->
+            Tuple4(syncState, allActive, categories, shouldOpenTicketPane)
         }
     ) { (core, sortField, sortOrder, salesStats),
         catalogConfig,
         receiptDialogState,
         (pricingSettings, receiptSettings, shiftState),
-        (syncState, allActiveProducts, allCats) ->
+        (syncState, allActiveProducts, allCats, shouldOpenTicketPane) ->
         val (q, products, cat, cart, held) = core
         val displayedCatalog = getOrComputeDisplayedCatalogProducts(products, sortField, sortOrder, q, salesStats)
         val (cQuery, showDialog, lastReceipt, printState) = receiptDialogState
@@ -417,7 +428,8 @@ class VentaViewModel(
             shiftActionError = shiftState.shiftActionError,
             shiftActionSuccess = shiftState.shiftActionSuccess,
             activeShiftMovements = shiftState.activeShiftMovements,
-            salesStats = salesStats
+            salesStats = salesStats,
+            shouldOpenTicketPane = shouldOpenTicketPane
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -610,7 +622,7 @@ class VentaViewModel(
                 customer?.porcentajeDescuento != previousCustomer?.porcentajeDescuento
 
         if (customerChanged) {
-            val resetList = _cartItems.value.map { it.copy(manualTier = null) }
+            val resetList = _cartItems.value.map { if (it.isPriceLocked) it else it.copy(manualTier = null) }
             val updated = applyPricingRules(resetList, customer = customer)
             if (updated != _cartItems.value) {
                 pushCartHistory()
@@ -624,7 +636,7 @@ class VentaViewModel(
         _selectedCustomer.value = null
         if (previousCustomer != null && previousCustomer.effectiveDiscountType != CustomerDiscountType.NONE) {
             val resetList = _cartItems.value.map {
-                if (it.manualTier == PriceTier.CUSTOMER_DISCOUNT) it.copy(manualTier = null) else it
+                if (!it.isPriceLocked && it.manualTier == PriceTier.CUSTOMER_DISCOUNT) it.copy(manualTier = null) else it
             }
             val updated = applyPricingRules(resetList, customer = null)
             if (updated != _cartItems.value) {
@@ -655,6 +667,8 @@ class VentaViewModel(
         val isCustomerWholesale = effectiveCustomerType == CustomerDiscountType.WHOLESALE
 
         return items.map { item ->
+            if (item.isPriceLocked) return@map item
+
             val targetTier: PriceTier
             val targetPrice: Double
 
@@ -739,11 +753,15 @@ class VentaViewModel(
             if (effectiveQty <= 0.0) {
                 currentList.removeAt(existingIndex)
             } else {
-                currentList[existingIndex] = currentItem.copy(
-                    quantity = effectiveQty,
-                    isManualWholesale = null,
-                    manualTier = null
-                )
+                currentList[existingIndex] = if (currentItem.isPriceLocked) {
+                    currentItem.copy(quantity = effectiveQty)
+                } else {
+                    currentItem.copy(
+                        quantity = effectiveQty,
+                        isManualWholesale = null,
+                        manualTier = null
+                    )
+                }
             }
         } else if (quantity > 0.0) {
             pushCartHistory()
@@ -778,11 +796,16 @@ class VentaViewModel(
             if (effectiveQty <= 0.0) {
                 currentList.removeAt(existingIndex)
             } else {
-                currentList[existingIndex] = currentList[existingIndex].copy(
-                    quantity = effectiveQty,
-                    isManualWholesale = null,
-                    manualTier = null
-                )
+                val currentItem = currentList[existingIndex]
+                currentList[existingIndex] = if (currentItem.isPriceLocked) {
+                    currentItem.copy(quantity = effectiveQty)
+                } else {
+                    currentItem.copy(
+                        quantity = effectiveQty,
+                        isManualWholesale = null,
+                        manualTier = null
+                    )
+                }
             }
         } else if (effectiveQty > 0.0) {
             pushCartHistory()
@@ -820,6 +843,78 @@ class VentaViewModel(
         }
     }
 
+    fun consumeOpenTicketPane() {
+        _shouldOpenTicketPane.value = false
+    }
+
+    fun addAguinaldoToCart(
+        name: String,
+        unitPrice: Double,
+        unitCost: Double,
+        quantity: Int
+    ) {
+        if (quantity <= 0) return
+        val safeName = name.trim().ifEmpty { "Aguinaldo" }
+        val safeUnitPrice = AguinaldoCalculator.round2(
+            if (!unitPrice.isFinite() || unitPrice < 0.0) 0.0 else unitPrice
+        )
+        val safeUnitCost = AguinaldoCalculator.round2(
+            if (!unitCost.isFinite() || unitCost < 0.0) 0.0 else unitCost
+        )
+        val priceCents = (safeUnitPrice * 100.0).roundToLong()
+        val costCents = (safeUnitCost * 100.0).roundToLong()
+
+        val currentList = _cartItems.value.toMutableList()
+        val existingIndex = currentList.indexOfFirst { item ->
+            item.isPriceLocked &&
+                item.product.id.startsWith("UNREG-AGUINALDO-") &&
+                item.product.nombre == safeName &&
+                (item.product.precio * 100.0).roundToLong() == priceCents &&
+                (item.product.costo * 100.0).roundToLong() == costCents
+        }
+
+        pushCartHistory()
+        if (existingIndex != -1) {
+            val existing = currentList[existingIndex]
+            currentList[existingIndex] = existing.copy(
+                quantity = existing.quantity + quantity.toDouble()
+            )
+        } else {
+            val now = currentTimeMillis()
+            val aguinaldoProduct = Products(
+                id = "UNREG-AGUINALDO-${generateUUID()}",
+                codigos = "[]",
+                nombre = safeName,
+                precio = safeUnitPrice,
+                costo = safeUnitCost,
+                categoria = "Producto común",
+                activo = 1L,
+                por_peso = 0L,
+                precio_mayoreo = 0.0,
+                es_favorito = 0L,
+                piezas = 1.0,
+                precio_delivery = 0.0,
+                created_at = now,
+                updated_at = now,
+                sync_state = "PENDING_INSERT"
+            )
+            currentList.add(
+                CartItem(
+                    product = aguinaldoProduct,
+                    quantity = quantity.toDouble(),
+                    originalPrice = safeUnitPrice,
+                    isManualWholesale = null,
+                    appliedTier = PriceTier.RETAIL,
+                    manualTier = null,
+                    isPriceLocked = true
+                )
+            )
+        }
+
+        _cartItems.value = applyPricingRules(currentList)
+        _shouldOpenTicketPane.value = true
+    }
+
     fun cycleTicketPriceTier() {
         val currentList = _cartItems.value
         if (currentList.isEmpty()) return
@@ -829,14 +924,17 @@ class VentaViewModel(
         val hasCustomDiscount = effectiveCustomerType == CustomerDiscountType.COST_PLUS_PERCENTAGE ||
                 effectiveCustomerType == CustomerDiscountType.RETAIL_MINUS_PERCENTAGE
 
-        pushCartHistory()
         if (hasCustomDiscount) {
-            val allCustom = currentList.all { it.appliedTier == PriceTier.CUSTOMER_DISCOUNT }
-            val anyHasWholesale = currentList.any { it.product.precio_mayoreo > 0.0 }
-            val inWholesaleTier = anyHasWholesale && currentList.all {
+            val unlockedItems = currentList.filterNot { it.isPriceLocked }
+            if (unlockedItems.isEmpty()) return
+
+            pushCartHistory()
+            val allCustom = unlockedItems.all { it.appliedTier == PriceTier.CUSTOMER_DISCOUNT }
+            val anyHasWholesale = unlockedItems.any { it.product.precio_mayoreo > 0.0 }
+            val inWholesaleTier = anyHasWholesale && unlockedItems.all {
                 if (it.product.precio_mayoreo > 0.0) it.appliedTier == PriceTier.WHOLESALE else it.appliedTier == PriceTier.RETAIL
             }
-            val allRetail = currentList.all { it.appliedTier == PriceTier.RETAIL }
+            val allRetail = unlockedItems.all { it.appliedTier == PriceTier.RETAIL }
 
             val nextTier = when {
                 allCustom -> if (anyHasWholesale) PriceTier.WHOLESALE else PriceTier.RETAIL
@@ -846,6 +944,8 @@ class VentaViewModel(
             }
 
             _cartItems.value = currentList.map { item ->
+                if (item.isPriceLocked) return@map item
+
                 val targetTier = when (nextTier) {
                     PriceTier.WHOLESALE -> if (item.product.precio_mayoreo > 0.0) PriceTier.WHOLESALE else PriceTier.RETAIL
                     else -> nextTier
@@ -868,14 +968,15 @@ class VentaViewModel(
                 )
             }
         } else {
-            val eligibleItems = currentList.filter { it.product.precio_mayoreo > 0.0 }
+            val eligibleItems = currentList.filter { !it.isPriceLocked && it.product.precio_mayoreo > 0.0 }
             if (eligibleItems.isEmpty()) return
 
+            pushCartHistory()
             val allWholesale = eligibleItems.all { it.appliedTier == PriceTier.WHOLESALE || it.product.precio == it.product.precio_mayoreo }
             val newWholesaleState = !allWholesale
 
             _cartItems.value = currentList.map { item ->
-                if (item.product.precio_mayoreo > 0.0) {
+                if (!item.isPriceLocked && item.product.precio_mayoreo > 0.0) {
                     val targetTier = if (newWholesaleState) PriceTier.WHOLESALE else PriceTier.RETAIL
                     val targetPrice = if (newWholesaleState) item.product.precio_mayoreo else item.originalPrice
                     item.copy(
@@ -897,6 +998,7 @@ class VentaViewModel(
         if (index < 0) return
 
         val targetItem = currentList[index]
+        if (targetItem.isPriceLocked) return
         val customer = _selectedCustomer.value
         val effectiveCustomerType = customer?.effectiveDiscountType ?: CustomerDiscountType.NONE
         val hasCustomDiscount = effectiveCustomerType == CustomerDiscountType.COST_PLUS_PERCENTAGE ||

@@ -1564,6 +1564,18 @@ fun App(
                                                     if (!isCheckerOnly && backStack.lastOrNull() != AppRoute.Ventas) {
                                                         backStack.add(AppRoute.Ventas)
                                                     }
+                                                },
+                                                onAddAguinaldoToTicket = { name, unitPrice, unitCost, quantity ->
+                                                    if (!isCheckerOnly) {
+                                                        ventaViewModel.addAguinaldoToCart(
+                                                            name = name,
+                                                            unitPrice = unitPrice,
+                                                            unitCost = unitCost,
+                                                            quantity = quantity
+                                                        )
+                                                        navigateTo(AppRoute.Venta)
+                                                        reclaimCurrentScreenFocus()
+                                                    }
                                                 }
                                             )
                                         }

@@ -1,0 +1,581 @@
+package com.dnavarro.poskmp.ui.ajustes.aguinaldos
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dnavarro.poskmp.domain.model.ComputedAguinaldo
+import com.dnavarro.poskmp.theme.ShapeDefaults
+import com.dnavarro.poskmp.theme.googleFlexNumeric
+import com.dnavarro.poskmp.ui.components.AppVerticalScrollbar
+import com.dnavarro.poskmp.util.formatPrice
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+import poskmp.shared.generated.resources.Res
+import poskmp.shared.generated.resources.aguinaldo_card_labor_fmt
+import poskmp.shared.generated.resources.aguinaldo_card_sale_price_fmt
+import poskmp.shared.generated.resources.aguinaldo_card_subtotal_fmt
+import poskmp.shared.generated.resources.aguinaldo_delete_confirm_fmt
+import poskmp.shared.generated.resources.aguinaldo_delete_title
+import poskmp.shared.generated.resources.aguinaldo_deleted_message
+import poskmp.shared.generated.resources.aguinaldo_deleting_button
+import poskmp.shared.generated.resources.aguinaldo_error_delete_failed
+import poskmp.shared.generated.resources.aguinaldo_items_count_fmt
+import poskmp.shared.generated.resources.aguinaldo_product_missing_badge
+import poskmp.shared.generated.resources.aguinaldo_product_missing_label
+import poskmp.shared.generated.resources.aguinaldo_quote_action
+import poskmp.shared.generated.resources.aguinaldo_saved_message
+import poskmp.shared.generated.resources.aguinaldos_empty_search
+import poskmp.shared.generated.resources.aguinaldos_empty_subtitle
+import poskmp.shared.generated.resources.aguinaldos_empty_title
+import poskmp.shared.generated.resources.aguinaldos_search_placeholder
+import poskmp.shared.generated.resources.cancel
+import poskmp.shared.generated.resources.card_giftcard
+import poskmp.shared.generated.resources.check
+import poskmp.shared.generated.resources.close
+import poskmp.shared.generated.resources.close_button
+import poskmp.shared.generated.resources.delete
+import poskmp.shared.generated.resources.delete_button
+import poskmp.shared.generated.resources.delete_desc
+import poskmp.shared.generated.resources.edit
+import poskmp.shared.generated.resources.edit_desc
+import poskmp.shared.generated.resources.search
+import poskmp.shared.generated.resources.warning
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AguinaldosSection(
+    viewModel: AguinaldosViewModel,
+    isCompact: Boolean,
+    onAddAguinaldoToTicket: (name: String, unitPrice: Double, unitCost: Double, quantity: Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    val missingProductLabel = stringResource(Res.string.aguinaldo_product_missing_label)
+
+    Column(modifier = modifier.fillMaxSize()) {
+        uiState.bannerMessage?.let { message ->
+            val isError = message is AguinaldoBannerMessage.DeleteError
+            val text = when (message) {
+                AguinaldoBannerMessage.Saved -> stringResource(Res.string.aguinaldo_saved_message)
+                AguinaldoBannerMessage.Deleted -> stringResource(Res.string.aguinaldo_deleted_message)
+                is AguinaldoBannerMessage.DeleteError ->
+                    message.rawMessage?.takeIf { it.isNotBlank() }
+                        ?: stringResource(Res.string.aguinaldo_error_delete_failed)
+            }
+            AguinaldoFeedbackBanner(
+                message = text,
+                isError = isError,
+                onDismiss = { viewModel.clearBannerMessage() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+            )
+        }
+
+        OutlinedTextField(
+            value = uiState.searchQuery,
+            onValueChange = { viewModel.onSearchQueryChange(it) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            placeholder = {
+                Text(
+                    text = stringResource(Res.string.aguinaldos_search_placeholder),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    painter = painterResource(Res.drawable.search),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            trailingIcon = {
+                if (uiState.searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
+                        Icon(
+                            painter = painterResource(Res.drawable.close),
+                            contentDescription = stringResource(Res.string.close_button),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            singleLine = true,
+            shape = MaterialTheme.shapes.extraLarge
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            when {
+                uiState.isLoading -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ContainedLoadingIndicator()
+                    }
+                }
+
+                uiState.filteredAguinaldos.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.widthIn(max = 420.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.card_giftcard),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Text(
+                                text = if (uiState.searchQuery.isBlank()) {
+                                    stringResource(Res.string.aguinaldos_empty_title)
+                                } else {
+                                    stringResource(
+                                        Res.string.aguinaldos_empty_search,
+                                        uiState.searchQuery.trim()
+                                    )
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+                            if (uiState.searchQuery.isBlank()) {
+                                Text(
+                                    text = stringResource(Res.string.aguinaldos_empty_subtitle),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = if (isCompact) 96.dp else 120.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        itemsIndexed(
+                            items = uiState.filteredAguinaldos,
+                            key = { _, computed -> computed.aguinaldo.id }
+                        ) { index, computed ->
+                            AguinaldoListCard(
+                                computed = computed,
+                                shape = singleColumnListItemShape(
+                                    index = index,
+                                    totalCount = uiState.filteredAguinaldos.size
+                                ),
+                                onQuoteClick = {
+                                    viewModel.openQuoteDialog(
+                                        computed = computed,
+                                        missingProductLabel = missingProductLabel
+                                    )
+                                },
+                                onEditClick = { viewModel.openEditDialog(computed) },
+                                onDeleteClick = { viewModel.requestDelete(computed) }
+                            )
+                        }
+                    }
+
+                    AppVerticalScrollbar(
+                        state = listState,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                    )
+                }
+            }
+        }
+    }
+
+    uiState.aguinaldoToDelete?.let { target ->
+        AguinaldoDeleteConfirmationDialog(
+            aguinaldoName = target.aguinaldo.name,
+            isDeleting = uiState.isDeleting,
+            onDismiss = { viewModel.dismissDelete() },
+            onConfirm = { viewModel.confirmDelete() }
+        )
+    }
+
+    if (uiState.isFormOpen) {
+        AguinaldoFormDialog(
+            uiState = uiState,
+            onDismiss = { viewModel.dismissFormDialog() },
+            onNameChange = { viewModel.onDraftNameChange(it) },
+            onPickerSearchQueryChange = { viewModel.onPickerSearchQueryChange(it) },
+            onToggleProduct = { product -> viewModel.toggleProductInDraft(product) },
+            onNextStep = { viewModel.proceedToConfigureStep() },
+            onPreviousStep = { viewModel.backToSelectProductsStep() },
+            onLaborCostChange = { viewModel.onDraftLaborCostChange(it) },
+            onItemPiecesChange = { productId, text -> viewModel.updateDraftItemPieces(productId, text) },
+            onItemTierChange = { productId, tier -> viewModel.updateDraftItemTier(productId, tier) },
+            onRemoveItem = { productId -> viewModel.removeDraftItem(productId) },
+            onSave = { viewModel.saveDraft() }
+        )
+    }
+
+    if (uiState.quoteTarget != null) {
+        AguinaldoQuoteDialog(
+            uiState = uiState,
+            onDismiss = { viewModel.dismissQuoteDialog() },
+            onQuantityChange = { viewModel.onQuoteQuantityChange(it) },
+            onSelectTab = { tab ->
+                viewModel.selectQuoteTab(
+                    tab = tab,
+                    missingProductLabel = missingProductLabel
+                )
+            },
+            onPrint = { viewModel.printQuoteReceipt() },
+            onShare = { title -> viewModel.shareQuoteReceipt(title) },
+            onCopyText = { viewModel.copyQuoteText() },
+            onSavePng = { viewModel.saveQuotePng() },
+            onClearActionMessage = { viewModel.clearQuoteActionMessage() },
+            onAddToTicket = { name, unitPrice, unitCost, quantity ->
+                viewModel.dismissQuoteDialog()
+                onAddAguinaldoToTicket(name, unitPrice, unitCost, quantity)
+            }
+        )
+    }
+}
+
+@Composable
+private fun AguinaldoListCard(
+    computed: ComputedAguinaldo,
+    shape: Shape,
+    onQuoteClick: () -> Unit,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    val totalPieces = computed.items.sumOf { it.item.pieces }
+    val hasUnavailableProducts = computed.items.any { it.isProductMissing || it.product?.activo == 0L }
+
+    Card(
+        onClick = onQuoteClick,
+        shape = shape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = computed.aguinaldo.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(
+                            Res.string.aguinaldo_items_count_fmt,
+                            computed.items.size,
+                            formatPieceCount(totalPieces)
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (hasUnavailableProducts) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.warning),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = stringResource(Res.string.aguinaldo_product_missing_badge),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(
+                        Res.string.aguinaldo_card_sale_price_fmt,
+                        computed.finalSalePrice.formatPrice()
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = googleFlexNumeric,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AguinaldoMetricPill(
+                    text = stringResource(
+                        Res.string.aguinaldo_card_subtotal_fmt,
+                        computed.productsSubtotal.formatPrice()
+                    )
+                )
+                AguinaldoMetricPill(
+                    text = stringResource(
+                        Res.string.aguinaldo_card_labor_fmt,
+                        computed.laborCost.formatPrice()
+                    )
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End
+            ) {
+                IconButton(onClick = onEditClick) {
+                    Icon(
+                        painter = painterResource(Res.drawable.edit),
+                        contentDescription = stringResource(Res.string.edit_desc),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onDeleteClick) {
+                    Icon(
+                        painter = painterResource(Res.drawable.delete),
+                        contentDescription = stringResource(Res.string.delete_desc),
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                FilledTonalButton(onClick = onQuoteClick) {
+                    Text(stringResource(Res.string.aguinaldo_quote_action))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun singleColumnListItemShape(
+    index: Int,
+    totalCount: Int
+): Shape = when {
+    totalCount <= 1 -> ShapeDefaults.cardShape
+    index == 0 -> ShapeDefaults.topListItemShape
+    index == totalCount - 1 -> ShapeDefaults.bottomListItemShape
+    else -> ShapeDefaults.middleListItemShape
+}
+
+@Composable
+private fun AguinaldoMetricPill(
+    text: String,
+    highlighted: Boolean = false
+) {
+    Surface(
+        color = if (highlighted) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        shape = MaterialTheme.shapes.small
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (highlighted) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@Composable
+internal fun AguinaldoFeedbackBanner(
+    message: String,
+    isError: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = if (isError) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            Color(0xFF10B981).copy(alpha = 0.14f)
+        },
+        shape = MaterialTheme.shapes.small,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                painter = painterResource(if (isError) Res.drawable.warning else Res.drawable.check),
+                contentDescription = null,
+                tint = if (isError) MaterialTheme.colorScheme.onErrorContainer else Color(0xFF10B981),
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = if (isError) MaterialTheme.colorScheme.onErrorContainer else Color(0xFF065F46),
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.close),
+                    contentDescription = stringResource(Res.string.close_button),
+                    tint = if (isError) MaterialTheme.colorScheme.onErrorContainer else Color(0xFF065F46),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AguinaldoDeleteConfirmationDialog(
+    aguinaldoName: String,
+    isDeleting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!isDeleting) onDismiss() },
+        modifier = Modifier
+            .widthIn(max = 440.dp)
+            .fillMaxWidth(),
+        shape = ShapeDefaults.cardShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        title = {
+            Text(
+                text = stringResource(Res.string.aguinaldo_delete_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(Res.string.aguinaldo_delete_confirm_fmt, aguinaldoName),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isDeleting
+            ) {
+                Text(stringResource(Res.string.cancel))
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = !isDeleting,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
+            ) {
+                Text(
+                    if (isDeleting) {
+                        stringResource(Res.string.aguinaldo_deleting_button)
+                    } else {
+                        stringResource(Res.string.delete_button)
+                    }
+                )
+            }
+        }
+    )
+}
