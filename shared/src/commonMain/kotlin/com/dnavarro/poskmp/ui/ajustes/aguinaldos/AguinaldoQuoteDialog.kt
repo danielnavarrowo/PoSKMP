@@ -55,7 +55,9 @@ import org.jetbrains.compose.resources.stringResource
 import poskmp.shared.generated.resources.Res
 import poskmp.shared.generated.resources.aguinaldo_error_invalid_quantity
 import poskmp.shared.generated.resources.aguinaldo_error_unknown
+import poskmp.shared.generated.resources.aguinaldo_labor_summary_label
 import poskmp.shared.generated.resources.aguinaldo_product_missing_label
+import poskmp.shared.generated.resources.aguinaldo_products_subtotal_label
 import poskmp.shared.generated.resources.aguinaldo_quote_add_to_ticket_button
 import poskmp.shared.generated.resources.aguinaldo_quote_breakdown_title
 import poskmp.shared.generated.resources.aguinaldo_quote_copied_message
@@ -80,8 +82,6 @@ import poskmp.shared.generated.resources.aguinaldo_quote_share_button
 import poskmp.shared.generated.resources.aguinaldo_quote_share_error
 import poskmp.shared.generated.resources.aguinaldo_quote_summary_tab
 import poskmp.shared.generated.resources.aguinaldo_quote_title
-import poskmp.shared.generated.resources.aguinaldo_quote_total_cost_label
-import poskmp.shared.generated.resources.aguinaldo_quote_total_profit_label
 import poskmp.shared.generated.resources.aguinaldo_quote_total_to_charge_label
 import poskmp.shared.generated.resources.aguinaldo_quote_unit_price_label
 import poskmp.shared.generated.resources.close_button
@@ -658,12 +658,12 @@ private fun QuoteTotalsSummaryCard(currentQuote: AguinaldoQuote) {
                 value = "$${currentQuote.unitPrice.formatPrice()}"
             )
             QuoteTotalRow(
-                label = stringResource(Res.string.aguinaldo_quote_total_cost_label),
-                value = "$${currentQuote.totalCost.formatPrice()}"
+                label = stringResource(Res.string.aguinaldo_products_subtotal_label),
+                value = "$${(currentQuote.aguinaldo.productsSubtotal * currentQuote.quantity).formatPrice()}"
             )
             QuoteTotalRow(
-                label = stringResource(Res.string.aguinaldo_quote_total_profit_label),
-                value = "$${currentQuote.totalProfit.formatPrice()}"
+                label = stringResource(Res.string.aguinaldo_labor_summary_label),
+                value = "$${(currentQuote.aguinaldo.laborCost * currentQuote.quantity).formatPrice()}"
             )
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))

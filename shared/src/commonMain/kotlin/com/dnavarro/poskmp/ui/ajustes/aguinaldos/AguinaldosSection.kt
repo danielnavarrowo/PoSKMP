@@ -4,7 +4,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +28,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,7 +55,6 @@ import com.dnavarro.poskmp.util.formatPrice
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import poskmp.shared.generated.resources.Res
-import poskmp.shared.generated.resources.aguinaldo_card_labor_fmt
 import poskmp.shared.generated.resources.aguinaldo_card_sale_price_fmt
 import poskmp.shared.generated.resources.aguinaldo_card_subtotal_fmt
 import poskmp.shared.generated.resources.aguinaldo_delete_confirm_fmt
@@ -82,6 +81,8 @@ import poskmp.shared.generated.resources.delete_button
 import poskmp.shared.generated.resources.delete_desc
 import poskmp.shared.generated.resources.edit
 import poskmp.shared.generated.resources.edit_desc
+import poskmp.shared.generated.resources.price
+import poskmp.shared.generated.resources.retail_price
 import poskmp.shared.generated.resources.search
 import poskmp.shared.generated.resources.warning
 
@@ -279,8 +280,18 @@ fun AguinaldosSection(
             onNextStep = { viewModel.proceedToConfigureStep() },
             onPreviousStep = { viewModel.backToSelectProductsStep() },
             onTargetPriceChange = { viewModel.onDraftTargetPriceChange(it) },
-            onItemPiecesChange = { productId, text -> viewModel.updateDraftItemPieces(productId, text) },
-            onItemTierChange = { productId, tier -> viewModel.updateDraftItemTier(productId, tier) },
+            onItemPiecesChange = { productId, text ->
+                viewModel.updateDraftItemPieces(
+                    productId,
+                    text
+                )
+            },
+            onItemTierChange = { productId, tier ->
+                viewModel.updateDraftItemTier(
+                    productId,
+                    tier
+                )
+            },
             onRemoveItem = { productId -> viewModel.removeDraftItem(productId) },
             onSave = { viewModel.saveDraft() }
         )
@@ -318,7 +329,8 @@ private fun AguinaldoListCard(
     onDeleteClick: () -> Unit
 ) {
     val totalPieces = computed.items.sumOf { it.item.pieces }
-    val hasUnavailableProducts = computed.items.any { it.isProductMissing || it.product?.activo == 0L }
+    val hasUnavailableProducts =
+        computed.items.any { it.isProductMissing || it.product?.activo == 0L }
 
     Card(
         onClick = onQuoteClick,
@@ -387,50 +399,38 @@ private fun AguinaldoListCard(
                         }
                     }
                 }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.End
 
-                Text(
-                    text = stringResource(
-                        Res.string.aguinaldo_card_sale_price_fmt,
-                        computed.finalSalePrice.formatPrice()
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontFamily = googleFlexNumeric,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+                ) {
+                    Text(
+                        text = stringResource(
+                            Res.string.aguinaldo_card_sale_price_fmt,
+                            computed.finalSalePrice.formatPrice()
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = googleFlexNumeric,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = stringResource(
+                            Res.string.aguinaldo_card_subtotal_fmt,
+                            computed.productsSubtotal.formatPrice()
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                AguinaldoMetricPill(
-                    text = stringResource(
-                        Res.string.aguinaldo_card_subtotal_fmt,
-                        computed.productsSubtotal.formatPrice()
-                    )
-                )
-                AguinaldoMetricPill(
-                    text = stringResource(
-                        Res.string.aguinaldo_card_labor_fmt,
-                        computed.laborCost.formatPrice()
-                    )
-                )
+                }
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onEditClick) {
-                    Icon(
-                        painter = painterResource(Res.drawable.edit),
-                        contentDescription = stringResource(Res.string.edit_desc),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 IconButton(onClick = onDeleteClick) {
                     Icon(
                         painter = painterResource(Res.drawable.delete),
@@ -438,10 +438,41 @@ private fun AguinaldoListCard(
                         tint = MaterialTheme.colorScheme.error
                     )
                 }
-                Spacer(modifier = Modifier.width(4.dp))
-                FilledTonalButton(onClick = onQuoteClick) {
-                    Text(stringResource(Res.string.aguinaldo_quote_action))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onEditClick,
+                        content = {
+                            Icon(
+                                painter = painterResource(Res.drawable.edit),
+                                contentDescription = stringResource(Res.string.delete_desc),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = stringResource(Res.string.edit_desc)
+                            )
+                        }
+                    )
+                    FilledTonalButton(
+                        onClick = onQuoteClick,
+                        content = {
+                            Icon(
+                                painter = painterResource(Res.drawable.price),
+                                contentDescription = stringResource(Res.string.retail_price),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = stringResource(Res.string.aguinaldo_quote_action)
+                            )
+                        }
+                    )
                 }
+
+
+
+
+
             }
         }
     }
@@ -456,32 +487,6 @@ internal fun singleColumnListItemShape(
     index == 0 -> ShapeDefaults.topListItemShape
     index == totalCount - 1 -> ShapeDefaults.bottomListItemShape
     else -> ShapeDefaults.middleListItemShape
-}
-
-@Composable
-private fun AguinaldoMetricPill(
-    text: String,
-    highlighted: Boolean = false
-) {
-    Surface(
-        color = if (highlighted) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        shape = MaterialTheme.shapes.small
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (highlighted) {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-        )
-    }
 }
 
 @Composable
@@ -517,7 +522,9 @@ internal fun AguinaldoFeedbackBanner(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
-                color = if (isError) MaterialTheme.colorScheme.onErrorContainer else Color(0xFF065F46),
+                color = if (isError) MaterialTheme.colorScheme.onErrorContainer else Color(
+                    0xFF065F46
+                ),
                 modifier = Modifier.weight(1f)
             )
             IconButton(
@@ -527,7 +534,9 @@ internal fun AguinaldoFeedbackBanner(
                 Icon(
                     painter = painterResource(Res.drawable.close),
                     contentDescription = stringResource(Res.string.close_button),
-                    tint = if (isError) MaterialTheme.colorScheme.onErrorContainer else Color(0xFF065F46),
+                    tint = if (isError) MaterialTheme.colorScheme.onErrorContainer else Color(
+                        0xFF065F46
+                    ),
                     modifier = Modifier.size(16.dp)
                 )
             }
