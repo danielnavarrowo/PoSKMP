@@ -101,12 +101,12 @@ import poskmp.shared.generated.resources.aguinaldo_create_title
 import poskmp.shared.generated.resources.aguinaldo_edit_title
 import poskmp.shared.generated.resources.aguinaldo_error_invalid_labor
 import poskmp.shared.generated.resources.aguinaldo_error_invalid_pieces
+import poskmp.shared.generated.resources.aguinaldo_error_invalid_target_price
 import poskmp.shared.generated.resources.aguinaldo_error_name_required
 import poskmp.shared.generated.resources.aguinaldo_error_no_items
 import poskmp.shared.generated.resources.aguinaldo_error_save_failed
+import poskmp.shared.generated.resources.aguinaldo_error_target_below_subtotal
 import poskmp.shared.generated.resources.aguinaldo_final_price_label
-import poskmp.shared.generated.resources.aguinaldo_labor_cost_hint
-import poskmp.shared.generated.resources.aguinaldo_labor_cost_label
 import poskmp.shared.generated.resources.aguinaldo_labor_summary_label
 import poskmp.shared.generated.resources.aguinaldo_name_label
 import poskmp.shared.generated.resources.aguinaldo_name_placeholder
@@ -117,6 +117,7 @@ import poskmp.shared.generated.resources.aguinaldo_pieces_in_aguinaldo_label
 import poskmp.shared.generated.resources.aguinaldo_product_missing_badge
 import poskmp.shared.generated.resources.aguinaldo_product_missing_label
 import poskmp.shared.generated.resources.aguinaldo_product_package_pieces_fmt
+import poskmp.shared.generated.resources.aguinaldo_product_single_piece_warning
 import poskmp.shared.generated.resources.aguinaldo_products_section_title
 import poskmp.shared.generated.resources.aguinaldo_products_subtotal_label
 import poskmp.shared.generated.resources.aguinaldo_proportional_subtotal_fmt
@@ -125,6 +126,9 @@ import poskmp.shared.generated.resources.aguinaldo_selected_count_fmt
 import poskmp.shared.generated.resources.aguinaldo_step_1_subtitle
 import poskmp.shared.generated.resources.aguinaldo_step_2_subtitle
 import poskmp.shared.generated.resources.aguinaldo_summary_title
+import poskmp.shared.generated.resources.aguinaldo_target_price_hint
+import poskmp.shared.generated.resources.aguinaldo_target_price_label
+import poskmp.shared.generated.resources.aguinaldo_target_price_placeholder
 import poskmp.shared.generated.resources.aguinaldo_tier_delivery
 import poskmp.shared.generated.resources.aguinaldo_tier_fallback_badge
 import poskmp.shared.generated.resources.aguinaldo_tier_regular
@@ -153,7 +157,7 @@ fun AguinaldoFormDialog(
     onToggleProduct: (Products) -> Unit,
     onNextStep: () -> Unit,
     onPreviousStep: () -> Unit,
-    onLaborCostChange: (String) -> Unit,
+    onTargetPriceChange: (String) -> Unit,
     onItemPiecesChange: (productId: String, text: String) -> Unit,
     onItemTierChange: (productId: String, tier: AguinaldoPriceTier) -> Unit,
     onRemoveItem: (productId: String) -> Unit,
@@ -166,6 +170,8 @@ fun AguinaldoFormDialog(
             AguinaldoFormError.NoItems -> stringResource(Res.string.aguinaldo_error_no_items)
             AguinaldoFormError.InvalidPieces -> stringResource(Res.string.aguinaldo_error_invalid_pieces)
             AguinaldoFormError.InvalidLabor -> stringResource(Res.string.aguinaldo_error_invalid_labor)
+            AguinaldoFormError.InvalidTargetPrice -> stringResource(Res.string.aguinaldo_error_invalid_target_price)
+            AguinaldoFormError.TargetBelowSubtotal -> stringResource(Res.string.aguinaldo_error_target_below_subtotal)
             is AguinaldoFormError.Custom ->
                 error.rawMessage?.takeIf { it.isNotBlank() }
                     ?: stringResource(Res.string.aguinaldo_error_save_failed)
@@ -261,7 +267,7 @@ fun AguinaldoFormDialog(
                             ConfigurePricingStepContent(
                                 uiState = uiState,
                                 isWide = isWide,
-                                onLaborCostChange = onLaborCostChange,
+                                onTargetPriceChange = onTargetPriceChange,
                                 onItemPiecesChange = onItemPiecesChange,
                                 onItemTierChange = onItemTierChange,
                                 onRemoveItem = onRemoveItem,
@@ -294,7 +300,7 @@ fun AguinaldoFormDialog(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Button(
                                         onClick = onSave,
-                                        enabled = !uiState.isSaving
+                                        enabled = !uiState.isSaving && !uiState.isTargetPriceBelowSubtotal
                                     ) {
                                         Text(
                                             if (uiState.isSaving) {
@@ -666,7 +672,7 @@ private fun SelectableProductCard(
 private fun ConfigurePricingStepContent(
     uiState: AguinaldosUiState,
     isWide: Boolean,
-    onLaborCostChange: (String) -> Unit,
+    onTargetPriceChange: (String) -> Unit,
     onItemPiecesChange: (productId: String, text: String) -> Unit,
     onItemTierChange: (productId: String, tier: AguinaldoPriceTier) -> Unit,
     onRemoveItem: (productId: String) -> Unit,
@@ -713,10 +719,22 @@ private fun ConfigurePricingStepContent(
         }
 
         OutlinedTextField(
-            value = uiState.draftLaborCostText,
-            onValueChange = onLaborCostChange,
-            label = { Text(stringResource(Res.string.aguinaldo_labor_cost_label)) },
-            supportingText = { Text(stringResource(Res.string.aguinaldo_labor_cost_hint)) },
+            value = uiState.draftTargetPriceText,
+            onValueChange = onTargetPriceChange,
+            label = { Text(stringResource(Res.string.aguinaldo_target_price_label)) },
+            placeholder = { Text(stringResource(Res.string.aguinaldo_target_price_placeholder)) },
+            isError = uiState.isTargetPriceBelowSubtotal,
+            supportingText = {
+                Text(
+                    stringResource(
+                        if (uiState.isTargetPriceBelowSubtotal) {
+                            Res.string.aguinaldo_error_target_below_subtotal
+                        } else {
+                            Res.string.aguinaldo_target_price_hint
+                        }
+                    )
+                )
+            },
             prefix = { Text("$ ") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -832,6 +850,29 @@ private fun DraftAguinaldoItemCard(
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
+                }
+            } else if (computedItem != null && !computedItem.isProductMissing && packagePieces == 1.0) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    shape = MaterialTheme.shapes.small
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.warning),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(Res.string.aguinaldo_product_single_piece_warning),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
                 }
             }
 

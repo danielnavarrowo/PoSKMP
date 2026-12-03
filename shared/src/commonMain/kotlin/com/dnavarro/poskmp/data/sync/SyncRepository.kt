@@ -749,33 +749,35 @@ class SyncRepositoryImpl(
             if (remoteAguinaldoItems.isNotEmpty()) {
                 val existingAguinaldoIds = queries.selectAllAguinaldoIds().executeAsList().toHashSet()
                 queries.transaction {
-                    for (remote in remoteAguinaldoItems) {
-                        if (!existingAguinaldoIds.contains(remote.aguinaldoId)) {
-                            println("WARN: Deferring aguinaldo_item id=${remote.id} due to missing parent aguinaldo_id=${remote.aguinaldoId}")
-                            earliestDeferredTimestamp = minOf(earliestDeferredTimestamp ?: Long.MAX_VALUE, remote.updatedAt)
+                    for ((id, aguinaldoId, productId, pieces, priceTier, sortOrder, isActive, createdAt, updatedAt) in remoteAguinaldoItems) {
+                        if (!existingAguinaldoIds.contains(aguinaldoId)) {
+                            println("WARN: Deferring aguinaldo_item id=$id due to missing parent aguinaldo_id=$aguinaldoId")
+                            earliestDeferredTimestamp = minOf(earliestDeferredTimestamp ?: Long.MAX_VALUE,
+                                updatedAt
+                            )
                             hasDeferredAguinaldoItems = true
                             continue
                         }
-                        val local = queries.selectAguinaldoItemById(remote.id).executeAsOneOrNull()
+                        val local = queries.selectAguinaldoItemById(id).executeAsOneOrNull()
                         val shouldUpsert = local == null || if (local.sync_state != "SYNCED") {
-                            remote.updatedAt > local.updated_at
+                            updatedAt > local.updated_at
                         } else {
-                            forceFullSync || remote.updatedAt >= local.updated_at
+                            forceFullSync || updatedAt >= local.updated_at
                         }
                         if (shouldUpsert) {
                             val effectiveCreatedAt = local?.created_at?.takeIf { it > 0L }
-                                ?: remote.createdAt.takeIf { it > 0L }
-                                ?: remote.updatedAt
+                                ?: createdAt.takeIf { it > 0L }
+                                ?: updatedAt
                             queries.upsertSyncedAguinaldoItem(
-                                id = remote.id,
-                                aguinaldo_id = remote.aguinaldoId,
-                                product_id = remote.productId,
-                                piezas = remote.pieces,
-                                tipo_precio = remote.priceTier,
-                                orden = remote.sortOrder.toLong(),
-                                activo = if (remote.isActive) 1L else 0L,
+                                id = id,
+                                aguinaldo_id = aguinaldoId,
+                                product_id = productId,
+                                piezas = pieces,
+                                tipo_precio = priceTier,
+                                orden = sortOrder.toLong(),
+                                activo = if (isActive) 1L else 0L,
                                 created_at = effectiveCreatedAt,
-                                updated_at = remote.updatedAt
+                                updated_at = updatedAt
                             )
                         }
                     }

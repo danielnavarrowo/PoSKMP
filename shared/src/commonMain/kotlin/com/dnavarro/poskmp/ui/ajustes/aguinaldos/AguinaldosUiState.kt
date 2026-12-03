@@ -35,6 +35,8 @@ sealed interface AguinaldoFormError {
     data object NoItems : AguinaldoFormError
     data object InvalidPieces : AguinaldoFormError
     data object InvalidLabor : AguinaldoFormError
+    data object InvalidTargetPrice : AguinaldoFormError
+    data object TargetBelowSubtotal : AguinaldoFormError
     data class Custom(val rawMessage: String?) : AguinaldoFormError
 }
 
@@ -64,7 +66,8 @@ data class AguinaldosUiState(
     val formStep: AguinaldoFormStep = AguinaldoFormStep.SELECT_PRODUCTS,
     val editingAguinaldoId: String? = null,
     val draftName: String = "",
-    val draftLaborCostText: String = "0",
+    val draftTargetPriceText: String = "",
+    val isTargetPriceBelowSubtotal: Boolean = false,
     val draftItems: List<AguinaldoDraftItem> = emptyList(),
     val draftComputed: ComputedAguinaldo? = null,
     val formError: AguinaldoFormError? = null,

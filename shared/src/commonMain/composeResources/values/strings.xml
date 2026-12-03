@@ -1064,6 +1064,10 @@
     <string name="aguinaldo_name_placeholder">Ej. Aguinaldo Navideño Chico</string>
     <string name="aguinaldo_labor_cost_label">Mano de obra ($)</string>
     <string name="aguinaldo_labor_cost_hint">Costo adicional por mano de obra (0 si no aplica)</string>
+    <string name="aguinaldo_target_price_label">Precio objetivo ($)</string>
+    <string name="aguinaldo_target_price_placeholder">Ej. 20.00 (opcional)</string>
+    <string name="aguinaldo_target_price_hint">Define el precio final deseado; la mano de obra se calculará automáticamente.</string>
+    <string name="aguinaldo_product_single_piece_warning">Es posible que las piezas de este producto no sean correctas. Verifícalo.</string>
     <string name="aguinaldo_products_section_title">Productos incluidos (%1$d)</string>
     <string name="aguinaldo_add_product_button">Agregar producto</string>
     <string name="aguinaldo_no_products_selected">Aún no agregas productos a este aguinaldo.</string>
@@ -1122,6 +1126,8 @@
     <string name="aguinaldo_error_no_items">Agrega al menos un producto al aguinaldo.</string>
     <string name="aguinaldo_error_invalid_pieces">Las piezas de cada producto deben ser mayores a 0.</string>
     <string name="aguinaldo_error_invalid_labor">La mano de obra no puede ser negativa.</string>
+    <string name="aguinaldo_error_target_below_subtotal">El precio objetivo es menor al subtotal de productos. Ajusta la lista de productos o aumenta el precio objetivo.</string>
+    <string name="aguinaldo_error_invalid_target_price">Ingresa un precio objetivo válido.</string>
     <string name="aguinaldo_error_invalid_quantity">Ingresa una cantidad de aguinaldos mayor a 0.</string>
     <string name="aguinaldo_saved_message">Aguinaldo guardado correctamente.</string>
     <string name="aguinaldo_deleted_message">Aguinaldo eliminado.</string>

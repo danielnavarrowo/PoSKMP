@@ -472,9 +472,10 @@ fun AjustesScreen(
 
     val categories = remember(isCompact, deviceRole) {
         val base = if (isCompact) {
-            listOf(AjustesCategory.CLIENTES, AjustesCategory.CHECADOR) +
+            listOf(AjustesCategory.AGUINALDOS, AjustesCategory.CLIENTES, AjustesCategory.CHECADOR) +
                     AjustesCategory.entries.filter {
-                        it != AjustesCategory.CLIENTES &&
+                        it != AjustesCategory.AGUINALDOS &&
+                                it != AjustesCategory.CLIENTES &&
                                 it != AjustesCategory.CHECADOR &&
                                 it != AjustesCategory.VENTAS
                     }

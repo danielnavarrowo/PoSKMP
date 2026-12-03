@@ -46,6 +46,11 @@ enum class AjustesCategory(
     val subtitleRes: StringResource,
     val icon: DrawableResource
 ) {
+    AGUINALDOS(
+        titleRes = Res.string.settings_cat_aguinaldos_title,
+        subtitleRes = Res.string.settings_cat_aguinaldos_subtitle,
+        icon = Res.drawable.card_giftcard
+    ),
     CLIENTES(
         titleRes = Res.string.settings_cat_clientes_title,
         subtitleRes = Res.string.settings_cat_clientes_subtitle,
@@ -75,11 +80,6 @@ enum class AjustesCategory(
         titleRes = Res.string.settings_cat_pricing_title,
         subtitleRes = Res.string.settings_cat_pricing_subtitle,
         icon = Res.drawable.payments
-    ),
-    AGUINALDOS(
-        titleRes = Res.string.settings_cat_aguinaldos_title,
-        subtitleRes = Res.string.settings_cat_aguinaldos_subtitle,
-        icon = Res.drawable.card_giftcard
     ),
     TICKET_IMPRESORA(
         titleRes = Res.string.settings_cat_ticket_title,

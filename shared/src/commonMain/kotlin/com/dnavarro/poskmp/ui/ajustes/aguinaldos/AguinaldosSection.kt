@@ -1,5 +1,6 @@
 package com.dnavarro.poskmp.ui.ajustes.aguinaldos
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,11 +34,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,8 +96,17 @@ fun AguinaldosSection(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val missingProductLabel = stringResource(Res.string.aguinaldo_product_missing_label)
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(Unit) {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
+        // Focusable anchor so detail-pane navigation does not auto-focus the search field on Android
+        Box(modifier = Modifier.size(0.dp).focusable())
         uiState.bannerMessage?.let { message ->
             val isError = message is AguinaldoBannerMessage.DeleteError
             val text = when (message) {
@@ -265,7 +278,7 @@ fun AguinaldosSection(
             onToggleProduct = { product -> viewModel.toggleProductInDraft(product) },
             onNextStep = { viewModel.proceedToConfigureStep() },
             onPreviousStep = { viewModel.backToSelectProductsStep() },
-            onLaborCostChange = { viewModel.onDraftLaborCostChange(it) },
+            onTargetPriceChange = { viewModel.onDraftTargetPriceChange(it) },
             onItemPiecesChange = { productId, text -> viewModel.updateDraftItemPieces(productId, text) },
             onItemTierChange = { productId, tier -> viewModel.updateDraftItemTier(productId, tier) },
             onRemoveItem = { productId -> viewModel.removeDraftItem(productId) },

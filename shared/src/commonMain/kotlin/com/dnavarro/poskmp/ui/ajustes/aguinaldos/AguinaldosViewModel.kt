@@ -43,12 +43,12 @@ import kotlin.math.roundToLong
 
 @OptIn(FlowPreview::class)
 class AguinaldosViewModel(
-    private val observeComputedAguinaldosUseCase: ObserveComputedAguinaldosUseCase,
+    observeComputedAguinaldosUseCase: ObserveComputedAguinaldosUseCase,
     private val saveAguinaldoUseCase: SaveAguinaldoUseCase,
     private val deleteAguinaldoUseCase: DeleteAguinaldoUseCase,
     private val quoteAguinaldoUseCase: QuoteAguinaldoUseCase,
-    private val productRepository: ProductRepository,
-    private val settingsRepository: SettingsRepository,
+    productRepository: ProductRepository,
+    settingsRepository: SettingsRepository,
     private val printReceiptUseCase: PrintReceiptUseCase,
     private val syncRepository: SyncRepository
 ) : ViewModel() {
@@ -58,7 +58,7 @@ class AguinaldosViewModel(
         val step: AguinaldoFormStep = AguinaldoFormStep.SELECT_PRODUCTS,
         val editingId: String? = null,
         val name: String = "",
-        val laborCostText: String = "0",
+        val targetPriceText: String = "",
         val items: List<AguinaldoDraftItem> = emptyList(),
         val formError: AguinaldoFormError? = null,
         val isSaving: Boolean = false
@@ -86,6 +86,7 @@ class AguinaldosViewModel(
     private val _draftState = MutableStateFlow(DraftInternalState())
     private val _quoteState = MutableStateFlow(QuoteInternalState())
     private val _listControlState = MutableStateFlow(ListControlState())
+    private val _latestProductsById = MutableStateFlow<Map<String, Products>>(emptyMap())
 
     private val _debouncedSearchQuery = _searchQuery.debounce { query ->
         if (query.isEmpty()) 0L else 250L
@@ -101,6 +102,9 @@ class AguinaldosViewModel(
                         .thenBy { it.nombre.lowercase() }
                 )
             productsById to defaultSortedActiveProducts
+        }
+        .onEach { (productsById, _) ->
+            _latestProductsById.value = productsById
         }
         .flowOn(Dispatchers.Default)
 
@@ -169,13 +173,11 @@ class AguinaldosViewModel(
         val (productsById, pickerProducts, pickerQuery) = pickerTriple
         val (draft, quote, control) = internalTriple
 
-        val draftComputed = if (draft.isOpen) {
-            val parsedLabor = draft.laborCostText.trim().toDoubleOrNull()
-                ?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-            val draftAguinaldo = Aguinaldo(
+        val (draftComputed, isTargetBelowSubtotal) = if (draft.isOpen) {
+            val baseDraftAguinaldo = Aguinaldo(
                 id = draft.editingId ?: "draft",
                 name = draft.name.trim(),
-                laborCost = parsedLabor,
+                laborCost = 0.0,
                 isActive = true,
                 items = draft.items.mapIndexed { index, item ->
                     val parsedPieces = item.piecesText.trim().toDoubleOrNull()
@@ -191,9 +193,34 @@ class AguinaldosViewModel(
                     )
                 }
             )
-            AguinaldoCalculator.compute(draftAguinaldo, productsById)
+            val baseComputed = AguinaldoCalculator.compute(baseDraftAguinaldo, productsById)
+            val targetTrimmed = draft.targetPriceText.trim()
+            if (targetTrimmed.isEmpty()) {
+                baseComputed to false
+            } else {
+                val parsedTarget = targetTrimmed.toDoubleOrNull()
+                if (parsedTarget != null && parsedTarget.isFinite() && parsedTarget >= 0.0) {
+                    val roundedTarget = AguinaldoCalculator.round2(parsedTarget)
+                    if (roundedTarget < baseComputed.productsSubtotal) {
+                        baseComputed to true
+                    } else {
+                        val derivedLabor = AguinaldoCalculator.round2(roundedTarget - baseComputed.productsSubtotal)
+                        val computedWithLabor = if (derivedLabor > 0.0) {
+                            AguinaldoCalculator.compute(
+                                baseDraftAguinaldo.copy(laborCost = derivedLabor),
+                                productsById
+                            )
+                        } else {
+                            baseComputed
+                        }
+                        computedWithLabor to false
+                    }
+                } else {
+                    baseComputed to false
+                }
+            }
         } else {
-            null
+            null to false
         }
 
         val liveMatch = if (quote.targetId != null) {
@@ -271,7 +298,8 @@ class AguinaldosViewModel(
             formStep = draft.step,
             editingAguinaldoId = draft.editingId,
             draftName = draft.name,
-            draftLaborCostText = draft.laborCostText,
+            draftTargetPriceText = draft.targetPriceText,
+            isTargetPriceBelowSubtotal = isTargetBelowSubtotal,
             draftItems = draft.items,
             draftComputed = draftComputed,
             formError = draft.formError,
@@ -314,7 +342,7 @@ class AguinaldosViewModel(
             step = AguinaldoFormStep.SELECT_PRODUCTS,
             editingId = null,
             name = "",
-            laborCostText = "0",
+            targetPriceText = "",
             items = emptyList()
         )
     }
@@ -322,7 +350,11 @@ class AguinaldosViewModel(
     fun openEditDialog(computed: ComputedAguinaldo) {
         _pickerSearchQuery.value = ""
         val aguinaldo = computed.aguinaldo
-        val laborText = formatDecimalInput(aguinaldo.laborCost)
+        val targetText = if (aguinaldo.laborCost > 0.0) {
+            formatDecimalInput(computed.finalSalePrice)
+        } else {
+            ""
+        }
         val draftItems = computed.items.map { ci ->
             AguinaldoDraftItem(
                 itemId = ci.item.id,
@@ -336,7 +368,7 @@ class AguinaldosViewModel(
             step = AguinaldoFormStep.SELECT_PRODUCTS,
             editingId = aguinaldo.id,
             name = aguinaldo.name,
-            laborCostText = laborText,
+            targetPriceText = targetText,
             items = draftItems
         )
     }
@@ -350,9 +382,9 @@ class AguinaldosViewModel(
         _draftState.update { it.copy(name = name, formError = null) }
     }
 
-    fun onDraftLaborCostChange(text: String) {
+    fun onDraftTargetPriceChange(text: String) {
         if (text.isEmpty() || text.matches(CURRENCY_INPUT_REGEX)) {
-            _draftState.update { it.copy(laborCostText = text, formError = null) }
+            _draftState.update { it.copy(targetPriceText = text, formError = null) }
         }
     }
 
@@ -450,20 +482,15 @@ class AguinaldosViewModel(
             return
         }
 
-        val laborTrimmed = draft.laborCostText.trim()
-        val laborCost = if (laborTrimmed.isEmpty()) 0.0 else laborTrimmed.toDoubleOrNull()
-        if (laborCost == null || !laborCost.isFinite() || laborCost < 0.0) {
-            _draftState.update { it.copy(formError = AguinaldoFormError.InvalidLabor) }
-            return
-        }
-
         if (draft.items.isEmpty()) {
             _draftState.update { it.copy(formError = AguinaldoFormError.NoItems) }
             return
         }
 
         val itemInputs = mutableListOf<AguinaldoItemInput>()
-        for ((itemId, productId, piecesText, priceTier) in draft.items) {
+        val draftModelItems = mutableListOf<AguinaldoItem>()
+        for ((index, draftItem) in draft.items.withIndex()) {
+            val (itemId, productId, piecesText, priceTier) = draftItem
             val pieces = piecesText.trim().toDoubleOrNull()
             if (pieces == null || !pieces.isFinite() || pieces <= 0.0) {
                 _draftState.update { it.copy(formError = AguinaldoFormError.InvalidPieces) }
@@ -477,6 +504,45 @@ class AguinaldosViewModel(
                     priceTier = priceTier
                 )
             )
+            draftModelItems.add(
+                AguinaldoItem(
+                    id = itemId ?: "draft-item-$index",
+                    aguinaldoId = draft.editingId ?: "draft",
+                    productId = productId,
+                    pieces = pieces,
+                    priceTier = priceTier,
+                    sortOrder = index,
+                    isActive = true
+                )
+            )
+        }
+
+        val productsSubtotal = AguinaldoCalculator.compute(
+            Aguinaldo(
+                id = draft.editingId ?: "draft",
+                name = cleanName,
+                laborCost = 0.0,
+                isActive = true,
+                items = draftModelItems
+            ),
+            _latestProductsById.value
+        ).productsSubtotal
+
+        val targetTrimmed = draft.targetPriceText.trim()
+        val laborCost = if (targetTrimmed.isEmpty()) {
+            0.0
+        } else {
+            val parsedTarget = targetTrimmed.toDoubleOrNull()
+            if (parsedTarget == null || !parsedTarget.isFinite() || parsedTarget < 0.0) {
+                _draftState.update { it.copy(formError = AguinaldoFormError.InvalidTargetPrice) }
+                return
+            }
+            val roundedTarget = AguinaldoCalculator.round2(parsedTarget)
+            if (roundedTarget < productsSubtotal) {
+                _draftState.update { it.copy(formError = AguinaldoFormError.TargetBelowSubtotal) }
+                return
+            }
+            AguinaldoCalculator.round2(roundedTarget - productsSubtotal)
         }
 
         _draftState.update { it.copy(isSaving = true, formError = null) }
