@@ -32,9 +32,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -108,8 +110,19 @@ class AguinaldosViewModel(
         }
         .flowOn(Dispatchers.Default)
 
+    private val _computedAguinaldosFlow = observeComputedAguinaldosUseCase()
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            replay = 1
+        )
+
+    private val _pickerSelectionFlow = _draftState
+        .map { draft -> draft.editingId to draft.items.map { it.productId }.toSet() }
+        .distinctUntilChanged()
+
     private val _aguinaldoListFlow = combine(
-        observeComputedAguinaldosUseCase(),
+        _computedAguinaldosFlow,
         _debouncedSearchQuery,
         _searchQuery
     ) { computedList, debouncedQuery, rawQuery ->
@@ -136,18 +149,41 @@ class AguinaldosViewModel(
 
     private val _pickerProductsFlow = combine(
         _catalogIndexFlow,
-        _pickerSearchQuery
-    ) { (productsById, activeProducts), pickerQuery ->
+        _computedAguinaldosFlow,
+        _pickerSearchQuery,
+        _pickerSelectionFlow
+    ) { (productsById, activeProducts), computedAguinaldos, pickerQuery, (editingId, selectedIds) ->
+        val usedInOtherAguinaldosCount = buildMap {
+            for ((aguinaldo, items) in computedAguinaldos) {
+                if (aguinaldo.id != editingId) {
+                    for ((item1) in items) {
+                        val productId = item1.productId
+                        put(productId, (get(productId) ?: 0) + 1)
+                    }
+                }
+            }
+        }
+
         val pickerProducts = if (pickerQuery.isBlank()) {
-            activeProducts.take(MAX_PICKER_PRODUCTS)
+            activeProducts
+                .sortedWith(
+                    compareByDescending<Products> { it.id in selectedIds }
+                        .thenByDescending { (usedInOtherAguinaldosCount[it.id] ?: 0) > 0 }
+                        .thenByDescending { usedInOtherAguinaldosCount[it.id] ?: 0 }
+                        .thenByDescending { it.es_favorito == 1L }
+                        .thenBy { it.nombre.lowercase() }
+                )
+                .take(maxOf(MAX_PICKER_PRODUCTS, selectedIds.size))
         } else {
             val parsed = CatalogSearchRanker.parseQuery(pickerQuery)
             activeProducts
                 .filter { it.matchesSearch(pickerQuery, parsed.normBarcodeQuery) }
                 .sortedWith(
-                    compareByDescending<Products> {
-                        CatalogSearchRanker.computeRelevanceScore(it, parsed)
-                    }.thenBy { it.nombre.lowercase() }
+                    compareByDescending<Products> { it.id in selectedIds }
+                        .thenByDescending { (usedInOtherAguinaldosCount[it.id] ?: 0) > 0 }
+                        .thenByDescending { CatalogSearchRanker.computeRelevanceScore(it, parsed) }
+                        .thenByDescending { usedInOtherAguinaldosCount[it.id] ?: 0 }
+                        .thenBy { it.nombre.lowercase() }
                 )
                 .take(MAX_PICKER_PRODUCTS)
         }
@@ -700,23 +736,6 @@ class AguinaldosViewModel(
             onSuccess = { message ->
                 _quoteState.update {
                     it.copy(actionMessage = AguinaldoQuoteActionMessage.Shared(message))
-                }
-            },
-            onError = { error ->
-                _quoteState.update {
-                    it.copy(actionMessage = AguinaldoQuoteActionMessage.ShareError(error))
-                }
-            }
-        )
-    }
-
-    fun copyQuoteText() {
-        val plainText = uiState.value.receiptPlainText ?: return
-        QuoteShareHelper.copyQuoteText(
-            plainTextSummary = plainText,
-            onSuccess = {
-                _quoteState.update {
-                    it.copy(actionMessage = AguinaldoQuoteActionMessage.Copied)
                 }
             },
             onError = { error ->

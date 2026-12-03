@@ -299,7 +299,6 @@ fun AguinaldosSection(
             },
             onPrint = { viewModel.printQuoteReceipt() },
             onShare = { title -> viewModel.shareQuoteReceipt(title) },
-            onCopyText = { viewModel.copyQuoteText() },
             onSavePng = { viewModel.saveQuotePng() },
             onClearActionMessage = { viewModel.clearQuoteActionMessage() },
             onAddToTicket = { name, unitPrice, unitCost, quantity ->

@@ -98,7 +98,6 @@ actual object QuoteShareHelper {
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "image/png"
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_TEXT, plainTextSummary)
                     putExtra(Intent.EXTRA_SUBJECT, title)
                     clipData = ClipData.newRawUri("", uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -59,7 +59,6 @@ import poskmp.shared.generated.resources.aguinaldo_product_missing_label
 import poskmp.shared.generated.resources.aguinaldo_quote_add_to_ticket_button
 import poskmp.shared.generated.resources.aguinaldo_quote_breakdown_title
 import poskmp.shared.generated.resources.aguinaldo_quote_copied_message
-import poskmp.shared.generated.resources.aguinaldo_quote_copy_button
 import poskmp.shared.generated.resources.aguinaldo_quote_deleted_warning
 import poskmp.shared.generated.resources.aguinaldo_quote_generate_receipt_button
 import poskmp.shared.generated.resources.aguinaldo_quote_leftover_pieces_fmt
@@ -86,7 +85,6 @@ import poskmp.shared.generated.resources.aguinaldo_quote_total_profit_label
 import poskmp.shared.generated.resources.aguinaldo_quote_total_to_charge_label
 import poskmp.shared.generated.resources.aguinaldo_quote_unit_price_label
 import poskmp.shared.generated.resources.close_button
-import poskmp.shared.generated.resources.content_copy
 import poskmp.shared.generated.resources.print
 import poskmp.shared.generated.resources.save
 import poskmp.shared.generated.resources.share
@@ -101,7 +99,6 @@ fun AguinaldoQuoteDialog(
     onSelectTab: (AguinaldoQuoteTab) -> Unit,
     onPrint: () -> Unit,
     onShare: (title: String) -> Unit,
-    onCopyText: () -> Unit,
     onSavePng: () -> Unit,
     onClearActionMessage: () -> Unit,
     onAddToTicket: (name: String, unitPrice: Double, unitCost: Double, quantity: Int) -> Unit
@@ -225,7 +222,6 @@ fun AguinaldoQuoteDialog(
                                 shareTitle = "$quoteTitle - ${target.aguinaldo.name}",
                                 onPrint = onPrint,
                                 onShare = onShare,
-                                onCopyText = onCopyText,
                                 onSavePng = onSavePng,
                                 onClearActionMessage = onClearActionMessage,
                                 modifier = Modifier
@@ -702,7 +698,6 @@ private fun QuoteReceiptContent(
     shareTitle: String,
     onPrint: () -> Unit,
     onShare: (title: String) -> Unit,
-    onCopyText: () -> Unit,
     onSavePng: () -> Unit,
     onClearActionMessage: () -> Unit,
     modifier: Modifier = Modifier
@@ -765,10 +760,6 @@ private fun QuoteReceiptContent(
                     onClick = { onShare(shareTitle) },
                     modifier = Modifier.fillMaxWidth()
                 )
-                QuoteCopyButton(
-                    onClick = onCopyText,
-                    modifier = Modifier.fillMaxWidth()
-                )
                 QuoteSavePngButton(
                     onClick = onSavePng,
                     modifier = Modifier.fillMaxWidth()
@@ -810,7 +801,6 @@ private fun QuoteReceiptContent(
                     onClick = onPrint
                 )
                 QuoteShareButton(onClick = { onShare(shareTitle) })
-                QuoteCopyButton(onClick = onCopyText)
                 QuoteSavePngButton(onClick = onSavePng)
             }
 
@@ -883,25 +873,6 @@ private fun QuoteShareButton(
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(stringResource(Res.string.aguinaldo_quote_share_button))
-    }
-}
-
-@Composable
-private fun QuoteCopyButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier
-    ) {
-        Icon(
-            painter = painterResource(Res.drawable.content_copy),
-            contentDescription = null,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(stringResource(Res.string.aguinaldo_quote_copy_button))
     }
 }
 
