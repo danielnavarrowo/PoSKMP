@@ -7,6 +7,7 @@ import com.dnavarro.poskmp.domain.model.DeviceRole
 import com.dnavarro.poskmp.domain.model.ReceiptSettings
 import com.dnavarro.poskmp.theme.DarkModeConfig
 import com.dnavarro.poskmp.ui.Screen
+import com.materialkolor.Contrast
 import com.materialkolor.PaletteStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,9 @@ class TestSettingsRepository(
 
     private val _paletteStyleFlow = MutableStateFlow(PaletteStyle.TonalSpot)
     override val paletteStyleFlow: Flow<PaletteStyle> = _paletteStyleFlow.asStateFlow()
+
+    private val _colorContrastFlow = MutableStateFlow(Contrast.Default)
+    override val colorContrastFlow: Flow<Contrast> = _colorContrastFlow.asStateFlow()
 
     private val _appScaleFlow = MutableStateFlow(1.0f)
     override val appScaleFlow: Flow<Float> = _appScaleFlow.asStateFlow()
@@ -199,6 +203,10 @@ class TestSettingsRepository(
 
     override suspend fun setPaletteStyle(style: PaletteStyle) {
         _paletteStyleFlow.value = style
+    }
+
+    override suspend fun setColorContrast(contrast: Contrast) {
+        _colorContrastFlow.value = contrast
     }
 
     override suspend fun setAppScale(scale: Float) {

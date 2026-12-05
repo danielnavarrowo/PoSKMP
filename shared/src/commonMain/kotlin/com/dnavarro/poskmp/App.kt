@@ -474,6 +474,7 @@ fun App(
     val isAmoled = appRootState.isAmoled
     val darkModeConfig = appRootState.darkModeConfig
     val paletteStyle = appRootState.paletteStyle
+    val colorContrast = appRootState.colorContrast
 
     val appScale = appRootState.appScale
 
@@ -537,6 +538,7 @@ fun App(
             useDynamicColor = useDynamicColor,
             isAmoled = isAmoled,
             paletteStyle = paletteStyle,
+            contrast = colorContrast,
             darkTheme = darkTheme
         ) {
             val showDesktopTitleBar = !isAndroid() && !isChecadorFullScreen

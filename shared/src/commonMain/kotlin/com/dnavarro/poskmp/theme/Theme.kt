@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import com.dnavarro.poskmp.util.isDynamicColorSupported
+import com.materialkolor.Contrast
 import com.materialkolor.DynamicMaterialExpressiveTheme
 import com.materialkolor.PaletteStyle
 
@@ -40,6 +41,7 @@ fun AppTheme(
     useDynamicColor: Boolean = isDynamicColorSupported(),
     isAmoled: Boolean = false,
     paletteStyle: PaletteStyle = PaletteStyle.TonalSpot,
+    contrast: Contrast = Contrast.Default,
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
@@ -64,6 +66,7 @@ fun AppTheme(
             isDark = darkTheme,
             animate = true,
             style = paletteStyle,
+            contrastLevel = contrast.value,
             content = movableContent
         )
     }

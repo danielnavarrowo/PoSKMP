@@ -88,6 +88,7 @@ import com.dnavarro.poskmp.util.AdaptiveScaffoldPredictiveBackHandler
 import com.dnavarro.poskmp.util.AppConstants
 import com.dnavarro.poskmp.util.isAndroid
 import com.dnavarro.poskmp.util.isDynamicColorSupported
+import com.materialkolor.Contrast
 import com.materialkolor.PaletteStyle
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
@@ -140,6 +141,8 @@ fun AjustesScreen(
         onDarkModeStartMinutesChange = { viewModel.setDarkModeStartMinutes(it) },
         paletteStyle = uiState.paletteStyle,
         onPaletteStyleChange = { viewModel.setPaletteStyle(it) },
+        colorContrast = uiState.colorContrast,
+        onColorContrastChange = { viewModel.setColorContrast(it) },
         appScale = uiState.appScale,
         onAppScaleChange = { viewModel.setAppScale(it) },
         defaultScreen = uiState.defaultScreen,
@@ -286,6 +289,8 @@ fun AjustesScreen(
     onDarkModeStartMinutesChange: (Int) -> Unit = {},
     paletteStyle: PaletteStyle = PaletteStyle.Fidelity,
     onPaletteStyleChange: (PaletteStyle) -> Unit = {},
+    colorContrast: Contrast = Contrast.Default,
+    onColorContrastChange: (Contrast) -> Unit = {},
     appScale: Float = 1.0f,
     onAppScaleChange: (Float) -> Unit = {},
     defaultScreen: Screen = Screen.VENTA,
@@ -624,7 +629,7 @@ fun AjustesScreen(
                                                     } else {
                                                         MaterialTheme.colorScheme.secondaryContainer
                                                     },
-                                                    shape = MaterialShapes.Gem.toShape()
+                                                    shape = MaterialShapes.SoftBurst.toShape()
                                                 ),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -634,9 +639,9 @@ fun AjustesScreen(
                                                 tint = if (isSelected) {
                                                     MaterialTheme.colorScheme.onSecondary
                                                 } else {
-                                                    MaterialTheme.colorScheme.secondary
+                                                    MaterialTheme.colorScheme.onSecondaryContainer
                                                 },
-                                                modifier = Modifier.size(22.dp)
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(16.dp))
@@ -848,6 +853,8 @@ fun AjustesScreen(
                                         onDarkModeStartMinutesChange = onDarkModeStartMinutesChange,
                                         paletteStyle = paletteStyle,
                                         onPaletteStyleChange = onPaletteStyleChange,
+                                        colorContrast = colorContrast,
+                                        onColorContrastChange = onColorContrastChange,
                                         appScale = appScale,
                                         onAppScaleChange = onAppScaleChange
                                     )

@@ -36,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,6 +62,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +79,7 @@ import com.dnavarro.poskmp.ui.clientes.ClientesUiState
 import com.dnavarro.poskmp.ui.clientes.ClientesViewModel
 import com.dnavarro.poskmp.ui.clientes.CustomerFormDialog
 import com.dnavarro.poskmp.ui.clientes.RecordPaymentDialog
+import com.dnavarro.poskmp.ui.components.AppSearchBar
 import com.dnavarro.poskmp.ui.components.AppVerticalScrollbar
 import com.dnavarro.poskmp.util.AdaptiveBreakpoints
 import com.dnavarro.poskmp.util.formatPrice
@@ -97,8 +98,6 @@ import poskmp.shared.generated.resources.back
 import poskmp.shared.generated.resources.badge_customer_always_wholesale
 import poskmp.shared.generated.resources.cancel
 import poskmp.shared.generated.resources.clientes_title
-import poskmp.shared.generated.resources.close
-import poskmp.shared.generated.resources.close_button
 import poskmp.shared.generated.resources.customer_action_delete
 import poskmp.shared.generated.resources.customer_action_edit
 import poskmp.shared.generated.resources.customer_action_payment
@@ -124,7 +123,6 @@ import poskmp.shared.generated.resources.kpi_total_customers
 import poskmp.shared.generated.resources.kpi_total_debt
 import poskmp.shared.generated.resources.payments
 import poskmp.shared.generated.resources.person
-import poskmp.shared.generated.resources.search
 import poskmp.shared.generated.resources.search_customer_placeholder
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -203,6 +201,7 @@ fun ClientesContent(
     modifier: Modifier = Modifier
 ) {
     val searchBarFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
     var selectedCustomerIndex by remember(state.filteredClientes.size) { mutableIntStateOf(-1) }
@@ -427,51 +426,27 @@ fun ClientesContent(
                         .padding(bottom = innerPadding.calculateBottomPadding())
                 ) {
                 // Search Bar
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = onSearchQueryChange,
+                AppSearchBar(
+                    query = state.searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    placeholder = stringResource(Res.string.search_customer_placeholder),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 12.dp)
-                        .then(
-                            if (!isAndroid()) {
-                                Modifier
-                                    .focusRequester(searchBarFocusRequester)
-                                    .onPreviewKeyEvent { handleKeyNavigation(it) }
-                            } else Modifier
-                        ),
-                    placeholder = {
-                        Text(
-                            stringResource(Res.string.search_customer_placeholder),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        .padding(top = 8.dp, bottom = 12.dp),
+                    textFieldModifier = if (!isAndroid()) {
+                        Modifier
+                            .focusRequester(searchBarFocusRequester)
+                            .onPreviewKeyEvent { handleKeyNavigation(it) }
+                    } else Modifier,
+                    onClear = {
+                        onSearchQueryChange("")
+                        selectedCustomerIndex = -1
+                        gridState.resetScroll(coroutineScope)
+                        reclaimSearchBarFocus()
                     },
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(Res.drawable.search),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    trailingIcon = {
-                        if (state.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = {
-                                onSearchQueryChange("")
-                                selectedCustomerIndex = -1
-                                gridState.resetScroll(coroutineScope)
-                                reclaimSearchBarFocus()
-                            }) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.close),
-                                    contentDescription = stringResource(Res.string.close_button),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.extraLarge
+                    onSearchAction = {
+                        keyboardController?.hide()
+                    }
                 )
 
                 BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {

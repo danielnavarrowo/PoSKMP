@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dnavarro.poskmp.domain.model.ComputedAguinaldo
 import com.dnavarro.poskmp.theme.ShapeDefaults
 import com.dnavarro.poskmp.theme.googleFlexNumeric
+import com.dnavarro.poskmp.ui.components.AppSearchBar
 import com.dnavarro.poskmp.ui.components.AppVerticalScrollbar
 import com.dnavarro.poskmp.util.formatPrice
 import org.jetbrains.compose.resources.painterResource
@@ -83,7 +83,6 @@ import poskmp.shared.generated.resources.edit
 import poskmp.shared.generated.resources.edit_desc
 import poskmp.shared.generated.resources.price
 import poskmp.shared.generated.resources.retail_price
-import poskmp.shared.generated.resources.search
 import poskmp.shared.generated.resources.warning
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -127,39 +126,15 @@ fun AguinaldosSection(
             )
         }
 
-        OutlinedTextField(
-            value = uiState.searchQuery,
-            onValueChange = { viewModel.onSearchQueryChange(it) },
+        AppSearchBar(
+            query = uiState.searchQuery,
+            onQueryChange = { viewModel.onSearchQueryChange(it) },
+            placeholder = stringResource(Res.string.aguinaldos_search_placeholder),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 12.dp),
-            placeholder = {
-                Text(
-                    text = stringResource(Res.string.aguinaldos_search_placeholder),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    painter = painterResource(Res.drawable.search),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            trailingIcon = {
-                if (uiState.searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                        Icon(
-                            painter = painterResource(Res.drawable.close),
-                            contentDescription = stringResource(Res.string.close_button),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            shape = MaterialTheme.shapes.extraLarge
+            onClear = { viewModel.onSearchQueryChange("") },
+            onSearchAction = { keyboardController?.hide() }
         )
 
         Box(

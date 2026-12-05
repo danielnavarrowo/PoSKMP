@@ -86,6 +86,7 @@ import com.dnavarro.poskmp.theme.googleFlexNumeric
 import com.dnavarro.poskmp.util.AdaptiveBreakpoints
 import com.dnavarro.poskmp.util.connectedToggleButtonShapes
 import com.dnavarro.poskmp.util.isDynamicColorSupported
+import com.materialkolor.Contrast
 import com.materialkolor.PaletteStyle
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
@@ -100,6 +101,12 @@ import poskmp.shared.generated.resources.app_scale_subtitle
 import poskmp.shared.generated.resources.app_scale_title
 import poskmp.shared.generated.resources.cancel
 import poskmp.shared.generated.resources.check
+import poskmp.shared.generated.resources.color_contrast_default
+import poskmp.shared.generated.resources.color_contrast_high
+import poskmp.shared.generated.resources.color_contrast_medium
+import poskmp.shared.generated.resources.color_contrast_reduced
+import poskmp.shared.generated.resources.color_contrast_subtitle
+import poskmp.shared.generated.resources.color_contrast_title
 import poskmp.shared.generated.resources.dark_mode
 import poskmp.shared.generated.resources.dark_mode_off
 import poskmp.shared.generated.resources.dark_mode_on
@@ -209,6 +216,8 @@ fun AppearanceSettingsSection(
     onDarkModeStartMinutesChange: (Int) -> Unit = {},
     paletteStyle: PaletteStyle,
     onPaletteStyleChange: (PaletteStyle) -> Unit,
+    colorContrast: Contrast = Contrast.Default,
+    onColorContrastChange: (Contrast) -> Unit = {},
     appScale: Float,
     onAppScaleChange: (Float) -> Unit,
     modifier: Modifier = Modifier
@@ -654,7 +663,7 @@ fun AppearanceSettingsSection(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     ),
-                    shape = ShapeDefaults.bottomListItemShape,
+                    shape = ShapeDefaults.middleListItemShape,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
@@ -752,6 +761,86 @@ fun AppearanceSettingsSection(
                                                 )
                                             }
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Color Contrast Selector
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    shape = ShapeDefaults.bottomListItemShape,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+                        Text(
+                            text = stringResource(Res.string.color_contrast_title),
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(Res.string.color_contrast_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        val contrastOptions = listOf(
+                            Contrast.Reduced,
+                            Contrast.Default,
+                            Contrast.Medium,
+                            Contrast.High
+                        )
+
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val containerWidth = maxWidth
+                            val isNarrow = containerWidth < 500.dp
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                            ) {
+                                val rows = when {
+                                    containerWidth < AdaptiveBreakpoints.SegmentedGroupCompactWidth -> contrastOptions.chunked(1)
+                                    isNarrow -> contrastOptions.chunked(2)
+                                    else -> listOf(contrastOptions)
+                                }
+                                rows.forEach { rowOptions ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        rowOptions.forEachIndexed { index, contrast ->
+                                            val isSelected = colorContrast == contrast
+                                            ToggleButton(
+                                                checked = isSelected,
+                                                onCheckedChange = { onColorContrastChange(contrast) },
+                                                colors = ToggleButtonDefaults.colors(
+                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .semantics { role = Role.RadioButton },
+                                                shapes = connectedToggleButtonShapes(index, rowOptions.size)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(contrast.titleRes()),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1015,4 +1104,11 @@ fun PaletteStyle.descriptionRes(): StringResource = when (this) {
     PaletteStyle.Monochrome -> Res.string.palette_style_monochrome_desc
     PaletteStyle.Fidelity -> Res.string.palette_style_fidelity_desc
     PaletteStyle.Content -> Res.string.palette_style_content_desc
+}
+
+fun Contrast.titleRes(): StringResource = when (this) {
+    Contrast.Reduced -> Res.string.color_contrast_reduced
+    Contrast.Default -> Res.string.color_contrast_default
+    Contrast.Medium -> Res.string.color_contrast_medium
+    Contrast.High -> Res.string.color_contrast_high
 }

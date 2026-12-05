@@ -21,6 +21,7 @@ import com.dnavarro.poskmp.domain.usecase.SaveCashierUseCase
 import com.dnavarro.poskmp.theme.DarkModeConfig
 import com.dnavarro.poskmp.ui.Screen
 import com.dnavarro.poskmp.util.getRenderApiInfo
+import com.materialkolor.Contrast
 import com.materialkolor.PaletteStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,11 +106,12 @@ class AjustesViewModel(
         },
         combine(
             repository.lightModeStartMinutesFlow,
-            repository.darkModeStartMinutesFlow
-        ) { lightStart, darkStart ->
-            Pair(lightStart, darkStart)
+            repository.darkModeStartMinutesFlow,
+            repository.colorContrastFlow
+        ) { lightStart, darkStart, colorContrast ->
+            Triple(lightStart, darkStart, colorContrast)
         }
-    ) { (useDynamicColor, seedColor, isAmoled), (darkModeConfig, appScale, paletteStyle), (lightStart, darkStart) ->
+    ) { (useDynamicColor, seedColor, isAmoled), (darkModeConfig, appScale, paletteStyle), (lightStart, darkStart, colorContrast) ->
         AjustesUiState(
             useDynamicColor = useDynamicColor,
             seedColor = seedColor,
@@ -118,7 +120,8 @@ class AjustesViewModel(
             lightModeStartMinutes = lightStart,
             darkModeStartMinutes = darkStart,
             appScale = appScale,
-            paletteStyle = paletteStyle
+            paletteStyle = paletteStyle,
+            colorContrast = colorContrast
         )
     }
 
@@ -447,6 +450,7 @@ class AjustesViewModel(
             lightModeStartMinutes = themeState.lightModeStartMinutes,
             darkModeStartMinutes = themeState.darkModeStartMinutes,
             paletteStyle = themeState.paletteStyle,
+            colorContrast = themeState.colorContrast,
             appScale = themeState.appScale,
             defaultScreen = defaultScreen,
             isChecadorDialog = isChecadorDialog,
@@ -553,6 +557,12 @@ class AjustesViewModel(
     fun setPaletteStyle(style: PaletteStyle) {
         viewModelScope.launch {
             repository.setPaletteStyle(style)
+        }
+    }
+
+    fun setColorContrast(contrast: Contrast) {
+        viewModelScope.launch {
+            repository.setColorContrast(contrast)
         }
     }
 

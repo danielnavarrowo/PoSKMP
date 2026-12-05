@@ -64,6 +64,7 @@ import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
@@ -124,6 +125,7 @@ import com.dnavarro.poskmp.ui.components.ProductSimpleCard
 import com.dnavarro.poskmp.ui.components.ProductTableHeaderRow
 import com.dnavarro.poskmp.ui.components.ProductTableRow
 import com.dnavarro.poskmp.ui.productos.ProductTableColumn
+import com.dnavarro.poskmp.ui.venta.SearchMultiplierParser
 import com.dnavarro.poskmp.ui.venta.computeDisplayedCatalogProducts
 import com.dnavarro.poskmp.util.AdaptiveBreakpoints
 import com.dnavarro.poskmp.util.formatPrice
@@ -192,7 +194,7 @@ fun CatalogSection(
     cartTotal: Double = 0.0,
     onSellUnregisteredClick: () -> Unit = {},
     searchFocusRequester: FocusRequester? = null,
-    onBarcodeScan: ((String) -> Unit)? = null,
+    onBarcodeScan: ((String, Double?) -> Unit)? = null,
     onSearchKeyIntercept: ((KeyEvent) -> Boolean)? = null,
     onAddProductWithQuantity: ((Products, Double) -> Unit)? = null,
     salesStats: Map<String, com.dnavarro.poskmp.domain.model.ProductSalesStats> = emptyMap(),
@@ -214,6 +216,7 @@ fun CatalogSection(
     val gridState = rememberLazyGridState()
 
     var isSearchBarVisible by rememberSaveable { mutableStateOf(true) }
+    var activeMultiplier by rememberSaveable { mutableStateOf<Double?>(null) }
 
     val nestedScrollConnection = remember(isCompact) {
         object : NestedScrollConnection {
@@ -273,6 +276,7 @@ fun CatalogSection(
 
     val clearSearch = {
         searchQueryState.clearText()
+        activeMultiplier = null
         lastEmittedQuery = ""
         onSearchQueryChange("")
         selectedCatalogIndex = -1
@@ -287,11 +291,31 @@ fun CatalogSection(
                 onProductClick(product)
             }
         }
-        if (searchQueryState.text.isNotEmpty()) {
+        if (searchQueryState.text.isNotEmpty() || activeMultiplier != null) {
             clearSearch()
         } else {
             selectedCatalogIndex = -1
             resetScrollPosition()
+        }
+    }
+
+    val handleProductSelect: (Products) -> Unit = { product ->
+        val parsed = SearchMultiplierParser.parseMultiplierPrefix(searchQueryState.text.toString())
+        val effectiveMultiplier = parsed?.multiplier ?: activeMultiplier
+        if (effectiveMultiplier != null) {
+            val qty = SearchMultiplierParser.resolveQuantityForProduct(
+                multiplier = effectiveMultiplier,
+                isByWeight = product.por_peso == 1L
+            )
+            handleAddQuantity(product, qty)
+        } else {
+            onProductClick(product)
+            if (searchQueryState.text.isNotEmpty()) {
+                clearSearch()
+            } else {
+                selectedCatalogIndex = -1
+                resetScrollPosition()
+            }
         }
     }
 
@@ -317,13 +341,19 @@ fun CatalogSection(
     }
 
     LaunchedEffect(searchQueryState) {
-        snapshotFlow { searchQueryState.text.toString() }.collectLatest { query ->
+        snapshotFlow { searchQueryState.text.toString() }.collectLatest { rawQuery ->
+            val parsed = SearchMultiplierParser.parseMultiplierPrefix(rawQuery)
+            if (parsed != null) {
+                activeMultiplier = parsed.multiplier
+                searchQueryState.setTextAndPlaceCursorAtEnd(parsed.remainingQuery)
+                return@collectLatest
+            }
             delay(SEARCH_DEBOUNCE_MILLIS.milliseconds)
-            if (query != lastEmittedQuery) {
-                lastEmittedQuery = query
+            if (rawQuery != lastEmittedQuery) {
+                lastEmittedQuery = rawQuery
                 selectedCatalogIndex = -1
                 resetScrollPosition()
-                onSearchQueryChange(query)
+                onSearchQueryChange(rawQuery)
             }
         }
     }
@@ -369,7 +399,7 @@ fun CatalogSection(
             )
     ) {
         AnimatedVisibility(
-            visible = !isCompact || isSearchBarVisible || searchQueryState.text.isNotEmpty(),
+            visible = !isCompact || isSearchBarVisible || searchQueryState.text.isNotEmpty() || activeMultiplier != null,
             enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
             exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
         ) {
@@ -384,7 +414,7 @@ fun CatalogSection(
                             .weight(1f)
                             .height(54.dp)
                             .background(
-                                color = if (searchQueryState.text.isNotEmpty())
+                                color = if (searchQueryState.text.isNotEmpty() || activeMultiplier != null)
                                     MaterialTheme.colorScheme.surfaceContainerLowest
                                 else
                                     MaterialTheme.colorScheme.surfaceContainer,
@@ -405,6 +435,50 @@ fun CatalogSection(
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
+                            val currentMultiplier = activeMultiplier
+                            if (currentMultiplier != null) {
+                                Surface(
+                                    onClick = {
+                                        activeMultiplier = null
+                                        if (!isAndroid()) {
+                                            try {
+                                                searchFocusRequester?.requestFocus()
+                                            } catch (_: Exception) {
+                                                coroutineScope.launch {
+                                                    delay(20.milliseconds)
+                                                    try {
+                                                        searchFocusRequester?.requestFocus()
+                                                    } catch (_: Exception) {
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = SearchMultiplierParser.formatMultiplierBadge(currentMultiplier),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            painter = painterResource(Res.drawable.close),
+                                            contentDescription = stringResource(Res.string.clear_desc),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
                             Box(
                                 modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.CenterStart
@@ -449,9 +523,14 @@ fun CatalogSection(
                                             val isDown = key == Key.DirectionDown
                                             val isEnter = key == Key.Enter || key == Key.NumPadEnter
 
-                                            if (keyEvent.key == Key.Escape && searchQueryState.text.isNotEmpty()) {
+                                            if (keyEvent.key == Key.Escape && (searchQueryState.text.isNotEmpty() || activeMultiplier != null)) {
                                                 if (keyEvent.type == KeyEventType.KeyDown) {
                                                     clearSearch()
+                                                }
+                                                true
+                                            } else if (keyEvent.key == Key.Backspace && searchQueryState.text.isEmpty() && activeMultiplier != null) {
+                                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                                    activeMultiplier = null
                                                 }
                                                 true
                                             } else if (searchQueryState.text.isNotEmpty() && (isUp || isDown)) {
@@ -475,8 +554,7 @@ fun CatalogSection(
                                                 if (keyEvent.type == KeyEventType.KeyDown) {
                                                     val selectedProduct =
                                                         displayedProducts[selectedCatalogIndex]
-                                                    onProductClick(selectedProduct)
-                                                    clearSearch()
+                                                    handleProductSelect(selectedProduct)
                                                 }
                                                 true
                                             } else if (onSearchKeyIntercept != null && onSearchKeyIntercept(
@@ -488,10 +566,13 @@ fun CatalogSection(
                                                 true
                                             } else if (isEnter) {
                                                 if (keyEvent.type == KeyEventType.KeyDown) {
-                                                    val scannedText = searchQueryState.text.toString().trim()
+                                                    val rawText = searchQueryState.text.toString().trim()
+                                                    val parsed = SearchMultiplierParser.parseMultiplierPrefix(rawText)
+                                                    val effectiveMultiplier = parsed?.multiplier ?: activeMultiplier
+                                                    val effectiveBarcode = (parsed?.remainingQuery ?: rawText).trim()
                                                     clearSearch()
-                                                    if (scannedText.isNotBlank() && onBarcodeScan != null) {
-                                                        onBarcodeScan(scannedText)
+                                                    if (effectiveBarcode.isNotBlank() && onBarcodeScan != null) {
+                                                        onBarcodeScan(effectiveBarcode, effectiveMultiplier)
                                                     }
                                                 }
                                                 true
@@ -503,16 +584,18 @@ fun CatalogSection(
                                         imeAction = ImeAction.Search
                                     ),
                                     onKeyboardAction = {
-                                        val scannedText = searchQueryState.text.toString().trim()
-                                        if (scannedText.isNotEmpty()) {
+                                        val rawText = searchQueryState.text.toString().trim()
+                                        if (rawText.isNotEmpty()) {
                                             if (selectedCatalogIndex in displayedProducts.indices) {
                                                 val selectedProduct = displayedProducts[selectedCatalogIndex]
-                                                onProductClick(selectedProduct)
-                                                clearSearch()
+                                                handleProductSelect(selectedProduct)
                                             } else {
+                                                val parsed = SearchMultiplierParser.parseMultiplierPrefix(rawText)
+                                                val effectiveMultiplier = parsed?.multiplier ?: activeMultiplier
+                                                val effectiveBarcode = (parsed?.remainingQuery ?: rawText).trim()
                                                 clearSearch()
-                                                if (onBarcodeScan != null) {
-                                                    onBarcodeScan(scannedText)
+                                                if (effectiveBarcode.isNotBlank() && onBarcodeScan != null) {
+                                                    onBarcodeScan(effectiveBarcode, effectiveMultiplier)
                                                 }
                                             }
                                         }
@@ -525,7 +608,7 @@ fun CatalogSection(
                                 )
                             }
 
-                            if (searchQueryState.text.isNotEmpty()) {
+                            if (searchQueryState.text.isNotEmpty() || activeMultiplier != null) {
                                 IconButton(
                                     modifier = Modifier.size(32.dp),
                                     onClick = {
@@ -650,15 +733,7 @@ fun CatalogSection(
                                     shape = shape,
                                     isSelected = selectedCatalogIndex == index,
                                     showCheckbox = false,
-                                    onClick = {
-                                        onProductClick(product)
-                                        if (searchQueryState.text.isNotEmpty()) {
-                                            clearSearch()
-                                        } else {
-                                            selectedCatalogIndex = -1
-                                            resetScrollPosition()
-                                        }
-                                    },
+                                    onClick = { handleProductSelect(product) },
                                     onLongClick = { showContextMenu = true },
                                     onSecondaryClick = { showContextMenu = true },
                                     contextMenu = {
@@ -776,15 +851,7 @@ fun CatalogSection(
                                                 shape = shape,
                                                 isHighlighted = selectedCatalogIndex == index,
                                                 showCheckbox = false,
-                                                onClick = {
-                                                    onProductClick(product)
-                                                    if (searchQueryState.text.isNotEmpty()) {
-                                                        clearSearch()
-                                                    } else {
-                                                        selectedCatalogIndex = -1
-                                                        resetScrollPosition()
-                                                    }
-                                                },
+                                                onClick = { handleProductSelect(product) },
                                                 onLongClick = { showContextMenu = true },
                                                 onSecondaryClick = { showContextMenu = true },
                                                 contextMenu = {
@@ -842,15 +909,7 @@ fun CatalogSection(
                                         else Modifier
                                     )
                                     .combinedClickable(
-                                        onClick = {
-                                            onProductClick(product)
-                                            if (searchQueryState.text.isNotEmpty()) {
-                                                clearSearch()
-                                            } else {
-                                                selectedCatalogIndex = -1
-                                                resetScrollPosition()
-                                            }
-                                        },
+                                        onClick = { handleProductSelect(product) },
                                         onLongClick = { showContextMenu = true }
                                     )
                                     .pointerInput(product) {

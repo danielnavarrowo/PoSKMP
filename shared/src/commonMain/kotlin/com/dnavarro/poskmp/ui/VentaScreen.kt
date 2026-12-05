@@ -130,6 +130,7 @@ import com.dnavarro.poskmp.theme.googleFlexHero
 import com.dnavarro.poskmp.theme.googleFlexNumeric
 import com.dnavarro.poskmp.ui.turnos.CashMovementDialogs
 import com.dnavarro.poskmp.ui.venta.CustomerSelectionDialog
+import com.dnavarro.poskmp.ui.venta.SearchMultiplierParser
 import com.dnavarro.poskmp.ui.venta.VentaViewModel
 import com.dnavarro.poskmp.util.AdaptiveBreakpoints
 import com.dnavarro.poskmp.util.PlatformBackHandler
@@ -462,12 +463,21 @@ fun VentaScreen(
         reclaimSearchBarFocus()
     }
 
-    val barcodeScanCallback: (String) -> Unit = { barcode ->
+    val barcodeScanCallback: (String, Double?) -> Unit = { barcode, multiplier ->
         coroutineScope.launch {
             val trimmed = barcode.trim()
             val p = viewModel.findProductByBarcode(trimmed)
             if (p != null) {
-                if (p.por_peso == 1L) {
+                if (multiplier != null) {
+                    val qty = SearchMultiplierParser.resolveQuantityForProduct(
+                        multiplier = multiplier,
+                        isByWeight = p.por_peso == 1L
+                    )
+                    addProductToCart(p, qty)
+                    if (uiState.beepOnBarcodeScan) {
+                        SoundManager.playBeepSound()
+                    }
+                } else if (p.por_peso == 1L) {
                     showWeightDialogForProduct = p
                 } else {
                     addProductToCart(p, 1.0)

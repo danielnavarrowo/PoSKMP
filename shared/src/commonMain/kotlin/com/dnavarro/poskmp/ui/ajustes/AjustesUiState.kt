@@ -15,6 +15,7 @@ import com.dnavarro.poskmp.theme.DarkModeConfig
 import com.dnavarro.poskmp.ui.Screen
 import com.dnavarro.poskmp.util.AppConstants
 import com.dnavarro.poskmp.util.isDynamicColorSupported
+import com.materialkolor.Contrast
 import com.materialkolor.PaletteStyle
 
 /**
@@ -30,6 +31,7 @@ data class AjustesUiState(
     val lightModeStartMinutes: Int = DEFAULT_LIGHT_MODE_START_MINUTES,
     val darkModeStartMinutes: Int = DEFAULT_DARK_MODE_START_MINUTES,
     val paletteStyle: PaletteStyle = PaletteStyle.Fidelity,
+    val colorContrast: Contrast = Contrast.Default,
     val appScale: Float = 1.0f,
     val defaultScreen: Screen = Screen.VENTA,
     val isChecadorDialog: Boolean = true,
@@ -107,6 +109,7 @@ data class AppRootState(
     val lightModeStartMinutes: Int = DEFAULT_LIGHT_MODE_START_MINUTES,
     val darkModeStartMinutes: Int = DEFAULT_DARK_MODE_START_MINUTES,
     val paletteStyle: PaletteStyle = PaletteStyle.Fidelity,
+    val colorContrast: Contrast = Contrast.Default,
     val appScale: Float = 1.0f,
     val defaultScreen: Screen = Screen.VENTA,
     val isChecadorDialog: Boolean = true,

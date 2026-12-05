@@ -27,6 +27,7 @@ import com.dnavarro.poskmp.ui.Screen
 import com.dnavarro.poskmp.util.currentTimeMillis
 import com.dnavarro.poskmp.util.generateUUID
 import com.dnavarro.poskmp.util.isDynamicColorSupported
+import com.materialkolor.Contrast
 import com.materialkolor.PaletteStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,7 @@ interface SettingsRepository {
     val lightModeStartMinutesFlow: Flow<Int> get() = flowOf(DEFAULT_LIGHT_MODE_START_MINUTES)
     val darkModeStartMinutesFlow: Flow<Int> get() = flowOf(DEFAULT_DARK_MODE_START_MINUTES)
     val paletteStyleFlow: Flow<PaletteStyle>
+    val colorContrastFlow: Flow<Contrast> get() = flowOf(Contrast.Default)
     val appScaleFlow: Flow<Float>
     val defaultScreenFlow: Flow<Screen>
     val isChecadorDialogFlow: Flow<Boolean>
@@ -113,6 +115,7 @@ interface SettingsRepository {
     suspend fun setLightModeStartMinutes(minutes: Int) {}
     suspend fun setDarkModeStartMinutes(minutes: Int) {}
     suspend fun setPaletteStyle(style: PaletteStyle)
+    suspend fun setColorContrast(contrast: Contrast) {}
     suspend fun setAppScale(scale: Float)
     suspend fun setDefaultScreen(screen: Screen)
     suspend fun setIsChecadorDialog(isDialog: Boolean)
@@ -195,6 +198,7 @@ class SettingsRepositoryImpl(
         val LIGHT_MODE_START_MINUTES = intPreferencesKey("light_mode_start_minutes")
         val DARK_MODE_START_MINUTES = intPreferencesKey("dark_mode_start_minutes")
         val PALETTE_STYLE = stringPreferencesKey("palette_style")
+        val COLOR_CONTRAST = stringPreferencesKey("color_contrast")
         val APP_SCALE = floatPreferencesKey("app_scale")
         val DEFAULT_SCREEN = stringPreferencesKey("default_screen")
         val IS_CHECADOR_DIALOG = booleanPreferencesKey("is_checador_dialog")
@@ -377,6 +381,15 @@ class SettingsRepositoryImpl(
             PaletteStyle.valueOf(styleName)
         } catch (_: Exception) {
             PaletteStyle.Fidelity
+        }
+    }
+
+    override val colorContrastFlow: Flow<Contrast> = dataStore.data.map { preferences ->
+        val contrastName = preferences[PreferenceKeys.COLOR_CONTRAST] ?: Contrast.Default.name
+        try {
+            Contrast.valueOf(contrastName)
+        } catch (_: Exception) {
+            Contrast.Default
         }
     }
 
@@ -667,6 +680,12 @@ class SettingsRepositoryImpl(
     override suspend fun setPaletteStyle(style: PaletteStyle) {
         dataStore.edit { preferences ->
             preferences[PreferenceKeys.PALETTE_STYLE] = style.name
+        }
+    }
+
+    override suspend fun setColorContrast(contrast: Contrast) {
+        dataStore.edit { preferences ->
+            preferences[PreferenceKeys.COLOR_CONTRAST] = contrast.name
         }
     }
 
