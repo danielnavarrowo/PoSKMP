@@ -1209,6 +1209,7 @@ fun ProductosScreen(
                                                 }
                                                 ProductSimpleCard(
                                                     product = product,
+                                                    prioritizeDeliveryPrice = uiState.prioritizeDeliveryPrice,
                                                     shape = shape,
                                                     isSelectedProvider = { product.id in selectedProductIds },
                                                     showCheckbox = false,

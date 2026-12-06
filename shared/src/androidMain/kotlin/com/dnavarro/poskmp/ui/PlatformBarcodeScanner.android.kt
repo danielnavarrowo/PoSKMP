@@ -24,9 +24,11 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,12 +55,10 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -124,6 +124,7 @@ import poskmp.shared.generated.resources.flash_off
 import poskmp.shared.generated.resources.flash_on
 import poskmp.shared.generated.resources.grant_permission_button
 import poskmp.shared.generated.resources.header_delivery_price
+import poskmp.shared.generated.resources.header_pieces
 import poskmp.shared.generated.resources.header_retail_price
 import poskmp.shared.generated.resources.increase_desc
 import poskmp.shared.generated.resources.photo_camera
@@ -192,7 +193,6 @@ actual fun PlatformBarcodeScanner(
 }
 
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @androidx.annotation.OptIn(ExperimentalGetImage::class)
 @Composable
 fun CameraPreviewScreen(
@@ -421,7 +421,7 @@ fun CameraPreviewScreen(
                 exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 24.dp, start = 16.dp, end = 16.dp)
+                    .padding(bottom = 16.dp, start = 12.dp, end = 12.dp)
             ) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.95f),
@@ -432,8 +432,8 @@ fun CameraPreviewScreen(
                 ) {
                     if (lastScannedProduct != null) {
                         Column(
-                            modifier = Modifier.padding(if (isChecadorMode) 16.dp else 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            modifier = Modifier.padding(if (isChecadorMode) 12.dp else 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (onUndo != null) {
                                 Row(
@@ -492,9 +492,6 @@ fun CameraPreviewScreen(
                             val isDeliveryActive = effectivePrioritizeDelivery && lastScannedProduct.precio_delivery > 0.0
                             val effectiveUnitPrice = if (isDeliveryActive) lastScannedProduct.precio_delivery else lastScannedProduct.precio
                             val pricePerPiece = if (hasMultiplePieces) effectiveUnitPrice / lastScannedProduct.piezas else 0.0
-                            val retailPerPiece = if (hasMultiplePieces) lastScannedProduct.precio / lastScannedProduct.piezas else 0.0
-                            val wholesalePerPiece = if (hasMultiplePieces) lastScannedProduct.precio_mayoreo / lastScannedProduct.piezas else 0.0
-                            val deliveryPerPiece = if (hasMultiplePieces && lastScannedProduct.precio_delivery > 0.0) lastScannedProduct.precio_delivery / lastScannedProduct.piezas else 0.0
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -566,139 +563,74 @@ fun CameraPreviewScreen(
 
                             if (isChecadorMode) {
                                 val hasDeliveryPrice = lastScannedProduct.precio_delivery > 0.0
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(horizontalAlignment = Alignment.Start) {
-                                        Text(
-                                            text = stringResource(Res.string.cost_label),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = "$${(lastScannedProduct.costo * lastScannedQuantity).toString().formatPrice()}",
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        )
-                                        if (hasMultiplePieces) {
-                                            Text(
-                                                text = stringResource(Res.string.pieces_count_label, lastScannedProduct.piezas.toInt().toString()),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.secondary
-                                            )
-                                        }
-                                    }
+                                val isDeliveryHighlighted = effectivePrioritizeDelivery && hasDeliveryPrice
+                                val pp: (Double) -> Double? = { if (hasMultiplePieces) it / lastScannedProduct.piezas else null }
 
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            text = stringResource(Res.string.wholesale),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = "$${(lastScannedProduct.precio_mayoreo * lastScannedQuantity).toString().formatPrice()}",
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        )
-                                        if (hasMultiplePieces) {
-                                            Text(
-                                                text = stringResource(Res.string.price_per_piece_short_fmt, wholesalePerPiece.toString().formatPrice()),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.tertiary
-                                            )
-                                        }
-                                    }
+                                val costEntry = ScannerPriceEntry(
+                                    label = stringResource(Res.string.cost_label),
+                                    total = lastScannedProduct.costo * lastScannedQuantity,
+                                    perPiece = null
+                                )
+                                val wholesaleEntry = ScannerPriceEntry(
+                                    label = stringResource(Res.string.wholesale),
+                                    total = lastScannedProduct.precio_mayoreo * lastScannedQuantity,
+                                    perPiece = pp(lastScannedProduct.precio_mayoreo)
+                                )
+                                val retailEntry = ScannerPriceEntry(
+                                    label = stringResource(Res.string.header_retail_price),
+                                    total = lastScannedProduct.precio * lastScannedQuantity,
+                                    perPiece = pp(lastScannedProduct.precio)
+                                )
+                                val deliveryEntry = if (hasDeliveryPrice) {
+                                    ScannerPriceEntry(
+                                        label = stringResource(Res.string.header_delivery_price),
+                                        total = lastScannedProduct.precio_delivery * lastScannedQuantity,
+                                        perPiece = pp(lastScannedProduct.precio_delivery)
+                                    )
+                                } else null
 
-                                    val isDeliveryHighlighted = effectivePrioritizeDelivery && hasDeliveryPrice
-                                    val isRetailHighlighted = !isDeliveryHighlighted
+                                val heroEntry = if (isDeliveryHighlighted) deliveryEntry!! else retailEntry
+                                val secondaryEntries = buildList {
+                                    add(costEntry)
+                                    add(wholesaleEntry)
+                                    if (isDeliveryHighlighted) add(retailEntry) else deliveryEntry?.let { add(it) }
+                                }
 
-                                    val highlightedModifier = Modifier
-                                        .background(
-                                            color = MaterialTheme.colorScheme.surfaceContainer,
-                                            shape = MaterialShapes.Slanted.toShape()
-                                        )
-                                        .padding(8.dp)
-
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = if (isRetailHighlighted) highlightedModifier else Modifier
-                                    ) {
-                                        Text(
-                                            text = stringResource(Res.string.header_retail_price),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (isRetailHighlighted) {
-                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-                                        )
-                                        Text(
-                                            text = "$${(lastScannedProduct.precio * lastScannedQuantity).toString().formatPrice()}",
-                                            style = if (isRetailHighlighted) {
-                                                MaterialTheme.typography.titleMedium.copy(
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                            } else {
-                                                MaterialTheme.typography.titleSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                            }
-                                        )
-                                        if (hasMultiplePieces) {
-                                            Text(
-                                                text = stringResource(Res.string.price_per_piece_short_fmt, retailPerPiece.toString().formatPrice()),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.tertiary
-                                            )
-                                        }
-                                    }
-
-                                    if (hasDeliveryPrice) {
-                                        Column(
-                                            horizontalAlignment = if (isDeliveryHighlighted) Alignment.CenterHorizontally else Alignment.End,
-                                            modifier = if (isDeliveryHighlighted) highlightedModifier else Modifier
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (hasMultiplePieces) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
                                         ) {
-                                            Text(
-                                                text = stringResource(Res.string.header_delivery_price),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (isDeliveryHighlighted) {
-                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                }
+                                            ScannerHeroPriceTile(
+                                                entry = heroEntry,
+                                                modifier = Modifier.weight(2f).fillMaxHeight()
                                             )
-                                            Text(
-                                                text = "$${(lastScannedProduct.precio_delivery * lastScannedQuantity).toString().formatPrice()}",
-                                                style = if (isDeliveryHighlighted) {
-                                                    MaterialTheme.typography.titleMedium.copy(
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                } else {
-                                                    MaterialTheme.typography.titleSmall.copy(
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurface
+                                            ScannerPiecesTile(
+                                                pieces = lastScannedProduct.piezas,
+                                                modifier = Modifier.weight(1f).fillMaxHeight()
+                                            )
+                                        }
+                                    } else {
+                                        ScannerHeroPriceTile(
+                                            entry = heroEntry,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        secondaryEntries.chunked(3).forEach { rowEntries ->
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                                            ) {
+                                                rowEntries.forEach { entry ->
+                                                    ScannerSecondaryPriceTile(
+                                                        entry = entry,
+                                                        modifier = Modifier.weight(1f).fillMaxHeight()
                                                     )
                                                 }
-                                            )
-                                            if (hasMultiplePieces) {
-                                                Text(
-                                                    text = stringResource(Res.string.price_per_piece_short_fmt, deliveryPerPiece.toString().formatPrice()),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.tertiary
-                                                )
+                                                repeat(3 - rowEntries.size) { Spacer(Modifier.weight(1f)) }
                                             }
                                         }
                                     }
@@ -966,6 +898,134 @@ fun PermissionRationaleScreen(
                 shape = ShapeDefaults.bottomListItemShape
             ) {
                 Text(stringResource(Res.string.cancel), fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+private data class ScannerPriceEntry(
+    val label: String,
+    val total: Double,
+    val perPiece: Double?
+)
+
+@Composable
+private fun ScannerHeroPriceTile(
+    entry: ScannerPriceEntry,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = ShapeDefaults.cardShape,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (entry.perPiece != null) {
+                    Text(
+                        text = stringResource(Res.string.price_per_piece_short_fmt, entry.perPiece.toString().formatPrice()),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "$${entry.total.toString().formatPrice()}",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScannerPiecesTile(
+    pieces: Double,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = ShapeDefaults.cardShape,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = stringResource(Res.string.header_pieces),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = pieces.formatQuantity(false),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScannerSecondaryPriceTile(
+    entry: ScannerPriceEntry,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = entry.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "$${entry.total.toString().formatPrice()}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (entry.perPiece != null) {
+                Text(
+                    text = stringResource(Res.string.price_per_piece_short_fmt, entry.perPiece.toString().formatPrice()),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    maxLines = 2
+                )
             }
         }
     }

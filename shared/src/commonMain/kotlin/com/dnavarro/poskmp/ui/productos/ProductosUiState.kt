@@ -107,6 +107,7 @@ data class ProductosUiState(
     val roundRetailPrice: Boolean = false,
     val roundWholesalePrice: Boolean = false,
     val roundDeliveryPrice: Boolean = false,
+    val prioritizeDeliveryPrice: Boolean = false,
     val autoLookupBarcodeProducts: Boolean = true,
     val geminiGroundingEnabled: Boolean = false,
     val geminiApiKey: String = "",

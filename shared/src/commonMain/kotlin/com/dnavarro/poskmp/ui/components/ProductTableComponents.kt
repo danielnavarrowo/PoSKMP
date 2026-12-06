@@ -565,6 +565,19 @@ fun ProductSimpleCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (product.piezas != 1.0) {
+                            val piecesText = if (product.piezas % 1.0 == 0.0) {
+                                "${product.piezas.toLong()} pzs"
+                            } else {
+                                "${product.piezas} pzs"
+                            }
+                            Text(
+                                text = piecesText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (product.es_favorito == 1L) {
                             Badge(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,

@@ -64,6 +64,7 @@ private data class ProductSettingsConfig(
     val roundRetailPrice: Boolean,
     val roundWholesalePrice: Boolean,
     val roundDeliveryPrice: Boolean,
+    val prioritizeDeliveryPrice: Boolean,
     val autoLookupBarcodeProducts: Boolean,
     val geminiGroundingEnabled: Boolean,
     val geminiApiKey: String,
@@ -239,8 +240,11 @@ class ProductosViewModel(
             ) { autoLookup, geminiEnabled, geminiKey, searchEngineId, searchApiKey ->
                 BarcodeAndAiSettings(autoLookup, geminiEnabled, geminiKey, searchEngineId, searchApiKey)
             },
-            settingsRepository.deviceRoleFlow
-        ) { (retail, wholesale, delivery), rounding, aiSettings, role ->
+            combine(
+                settingsRepository.deviceRoleFlow,
+                settingsRepository.prioritizeDeliveryPriceFlow
+            ) { role, prioritizeDelivery -> Pair(role, prioritizeDelivery) }
+        ) { (retail, wholesale, delivery), rounding, aiSettings, (role, prioritizeDelivery) ->
             ProductSettingsConfig(
                 defaultRetailMargin = retail,
                 defaultWholesaleMargin = wholesale,
@@ -248,6 +252,7 @@ class ProductosViewModel(
                 roundRetailPrice = rounding.retail,
                 roundWholesalePrice = rounding.wholesale,
                 roundDeliveryPrice = rounding.delivery,
+                prioritizeDeliveryPrice = prioritizeDelivery,
                 autoLookupBarcodeProducts = aiSettings.autoLookupBarcodeProducts,
                 geminiGroundingEnabled = aiSettings.geminiGroundingEnabled,
                 geminiApiKey = aiSettings.geminiApiKey,
@@ -281,6 +286,7 @@ class ProductosViewModel(
             roundRetailPrice = settings.roundRetailPrice,
             roundWholesalePrice = settings.roundWholesalePrice,
             roundDeliveryPrice = settings.roundDeliveryPrice,
+            prioritizeDeliveryPrice = settings.prioritizeDeliveryPrice,
             autoLookupBarcodeProducts = settings.autoLookupBarcodeProducts,
             geminiGroundingEnabled = settings.geminiGroundingEnabled,
             geminiApiKey = settings.geminiApiKey,
