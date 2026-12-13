@@ -199,7 +199,10 @@ class VentaPricingReactivityAndReceiptTest {
         override suspend fun openCashDrawer(printerId: String?): Result<Unit> = Result.success(Unit)
     }
 
-    private class FakeSettingsRepository : SettingsRepository {
+    private class FakeSettingsRepository(
+        prioritizeDelivery: Boolean = false,
+        autoWholesaleByQty: Boolean = false
+    ) : SettingsRepository {
         override val useDynamicColorFlow: Flow<Boolean> = flowOf(false)
         override val seedColorFlow: Flow<Color> = flowOf(Color(0xFF6750A4))
         override val isAmoledFlow: Flow<Boolean> = flowOf(false)
@@ -221,8 +224,8 @@ class VentaPricingReactivityAndReceiptTest {
         override val roundDeliveryPriceFlow: Flow<Boolean> = flowOf(false)
         override val roundTicketTotalFlow: Flow<Boolean> = flowOf(false)
         override val disallowCardPaymentOnWholesaleFlow: Flow<Boolean> = flowOf(false)
-        override val prioritizeDeliveryPriceFlow: Flow<Boolean> = flowOf(false)
-        override val autoWholesaleByQuantityFlow: Flow<Boolean> = flowOf(false)
+        override val prioritizeDeliveryPriceFlow: Flow<Boolean> = MutableStateFlow(prioritizeDelivery)
+        override val autoWholesaleByQuantityFlow: Flow<Boolean> = MutableStateFlow(autoWholesaleByQty)
         override val autoWholesaleQuantityThresholdFlow: Flow<Int> = flowOf(3)
         override val autoWholesaleByTicketTotalFlow: Flow<Boolean> = flowOf(false)
         override val autoWholesaleTicketTotalThresholdFlow: Flow<Double> = flowOf(1000.0)
@@ -929,6 +932,136 @@ class VentaPricingReactivityAndReceiptTest {
         assertEquals("1", displayed.first().id, "Coca Cola Regular should be boosted to first place due to sales stats")
 
         collectJob.cancel()
+    }
+
+    @Test
+    fun testAddSaleItemsToCart_usesRegularRetailPriceIgnoringSaleWholesaleAndAutoWholesale() = runBlocking {
+        val product = createProduct(
+            id = "p1",
+            nombre = "Churro",
+            precio = 25.0,
+            costo = 12.0,
+            precioMayoreo = 18.0
+        ).copy(precio_delivery = 30.0)
+        val productRepo = FakeProductRepository()
+        productRepo.products.add(product)
+
+        val settingsRepo = FakeSettingsRepository(
+            prioritizeDelivery = false,
+            autoWholesaleByQty = true
+        )
+        val viewModel = createViewModel(
+            productRepo = productRepo,
+            settingsRepo = settingsRepo
+        )
+        val collectJob = launch { viewModel.uiState.collect() }
+        delay(50)
+
+        // Select a customer that normally receives wholesale pricing
+        val wholesaleCustomer = createCustomer(
+            id = "c1",
+            nombre = "Cliente Mayoreo",
+            siempreMayoreo = true,
+            tipoDescuento = CustomerDiscountType.WHOLESALE
+        )
+        viewModel.selectCustomer(wholesaleCustomer)
+
+        val saleItems = listOf(
+            SaleItem(
+                id = "si-1",
+                saleId = "sale-1",
+                productId = "p1",
+                productNombre = "Churro",
+                cantidad = 5.0,
+                precioUnitario = 15.0, // discounted/wholesale price on original sale
+                costoUnitario = 12.0,
+                subtotal = 75.0,
+                ganancia = 15.0,
+                esMayoreo = true,
+                esDelivery = true,
+                esDescuento = true,
+                createdAt = 1000L
+            )
+        )
+
+        viewModel.addSaleItemsToCart(saleItems)
+        delay(50)
+
+        val cartItems = viewModel.getCartItems()
+        assertEquals(1, cartItems.size)
+        assertEquals(5.0, cartItems[0].quantity)
+        assertEquals(25.0, cartItems[0].product.precio, "Should use regular retail price, ignoring sale discount and auto/customer wholesale")
+        assertEquals(25.0, cartItems[0].originalPrice)
+        assertEquals(PriceTier.RETAIL, cartItems[0].appliedTier)
+        assertTrue(viewModel.shouldOpenTicketPane.value, "Should signal navigation to ticket pane")
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun testAddSaleItemsToCart_usesDeliveryPriceWhenToggleEnabledAndFallsBackToRetail() = runBlocking {
+        val withDelivery = createProduct(
+            id = "p1",
+            nombre = "Churro",
+            precio = 25.0,
+            costo = 12.0,
+            precioMayoreo = 18.0
+        ).copy(precio_delivery = 30.0)
+        val withoutDelivery = createProduct(
+            id = "p2",
+            nombre = "Café",
+            precio = 20.0,
+            costo = 8.0,
+            precioMayoreo = 15.0
+        ).copy(precio_delivery = 0.0)
+
+        val productRepo = FakeProductRepository()
+        productRepo.products.addAll(listOf(withDelivery, withoutDelivery))
+
+        val settingsRepo = FakeSettingsRepository(prioritizeDelivery = true)
+        val viewModel = createViewModel(
+            productRepo = productRepo,
+            settingsRepo = settingsRepo
+        )
+
+        val saleItems = listOf(
+            SaleItem(
+                id = "si-1",
+                saleId = "sale-1",
+                productId = "p1",
+                productNombre = "Churro",
+                cantidad = 2.0,
+                precioUnitario = 18.0,
+                costoUnitario = 12.0,
+                subtotal = 36.0,
+                ganancia = 12.0,
+                esMayoreo = true,
+                createdAt = 1000L
+            ),
+            SaleItem(
+                id = "si-2",
+                saleId = "sale-1",
+                productId = "p2",
+                productNombre = "Café",
+                cantidad = 1.0,
+                precioUnitario = 15.0,
+                costoUnitario = 8.0,
+                subtotal = 15.0,
+                ganancia = 7.0,
+                esMayoreo = true,
+                createdAt = 1000L
+            )
+        )
+
+        viewModel.addSaleItemsToCart(saleItems)
+        delay(50)
+
+        val cartItems = viewModel.getCartItems()
+        assertEquals(2, cartItems.size)
+        assertEquals(30.0, cartItems[0].product.precio, "Should use delivery price when toggle is enabled")
+        assertEquals(20.0, cartItems[1].product.precio, "Should fall back to retail price when product has no delivery price")
+        assertEquals(PriceTier.RETAIL, cartItems[0].appliedTier)
+        assertEquals(PriceTier.RETAIL, cartItems[1].appliedTier)
     }
 }
 

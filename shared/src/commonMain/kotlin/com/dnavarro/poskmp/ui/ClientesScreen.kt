@@ -132,6 +132,7 @@ fun ClientesScreen(
     isCompact: Boolean = false,
     refocusTrigger: Int = 0,
     onNavigateBack: (() -> Unit)? = null,
+    onAddSaleToTicket: ((List<SaleItem>) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -166,6 +167,7 @@ fun ClientesScreen(
         onDismissCancelSaleDialog = viewModel::dismissCancelSaleDialog,
         onConfirmCancelSale = viewModel::cancelSale,
         onReprintSaleReceipt = viewModel::reprintSaleReceipt,
+        onAddSaleToTicket = onAddSaleToTicket,
         modifier = modifier
     )
 }
@@ -198,6 +200,7 @@ fun ClientesContent(
     onDismissCancelSaleDialog: () -> Unit = {},
     onConfirmCancelSale: (Sale) -> Unit = {},
     onReprintSaleReceipt: (Sale, List<SaleItem>) -> Unit = { _, _ -> },
+    onAddSaleToTicket: ((List<SaleItem>) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val searchBarFocusRequester = remember { FocusRequester() }
@@ -667,7 +670,8 @@ fun ClientesContent(
             items = items,
             onDismiss = onDismissSaleDetail,
             onCancelSale = { onOpenCancelSaleDialog(sale) },
-            onReprintReceipt = { onReprintSaleReceipt(sale, items) }
+            onReprintReceipt = { onReprintSaleReceipt(sale, items) },
+            onAddToTicket = onAddSaleToTicket?.let { callback -> { callback(items) } }
         )
     }
 

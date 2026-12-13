@@ -1533,6 +1533,13 @@ fun App(
                                                             reclaimCurrentScreenFocus()
                                                         }
                                                     }
+                                                } else null,
+                                                onAddSaleToTicket = if (!isCheckerOnly) {
+                                                    { items ->
+                                                        ventaViewModel.addSaleItemsToCart(items)
+                                                        navigateTo(AppRoute.Venta)
+                                                        reclaimCurrentScreenFocus()
+                                                    }
                                                 } else null
                                             )
                                         }
@@ -1540,7 +1547,14 @@ fun App(
                                             VentasScreen(
                                                 viewModel = koinViewModel<VentasViewModel>(),
                                                 scrollToTopTrigger = ventasScrollToTopTrigger,
-                                                onNavigateBack = null
+                                                onNavigateBack = null,
+                                                onAddSaleToTicket = if (!isCheckerOnly) {
+                                                    { items ->
+                                                        ventaViewModel.addSaleItemsToCart(items)
+                                                        navigateTo(AppRoute.Venta)
+                                                        reclaimCurrentScreenFocus()
+                                                    }
+                                                } else null
                                             )
                                         }
                                         entry<AppRoute.Ajustes> { route ->
@@ -1835,7 +1849,15 @@ fun App(
                                 coroutineScope.launch {
                                     reprintSaleReceiptUseCase(sale)
                                 }
-                            }
+                            },
+                            onAddToTicket = if (!isCheckerOnly) {
+                                {
+                                    ventaViewModel.addSaleItemsToCart(items)
+                                    selectedLastSaleForDetail = null
+                                    navigateTo(AppRoute.Venta)
+                                    reclaimCurrentScreenFocus()
+                                }
+                            } else null
                         )
                     }
 

@@ -175,6 +175,7 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import poskmp.shared.generated.resources.Res
 import poskmp.shared.generated.resources.accept_button
+import poskmp.shared.generated.resources.add_to_ticket
 import poskmp.shared.generated.resources.all_shifts_option
 import poskmp.shared.generated.resources.arrow_up
 import poskmp.shared.generated.resources.back
@@ -258,6 +259,7 @@ import poskmp.shared.generated.resources.shift_cash_customer_payments
 import poskmp.shared.generated.resources.shift_cash_inflows
 import poskmp.shared.generated.resources.shift_cash_outflows
 import poskmp.shared.generated.resources.shift_cash_sales
+import poskmp.shared.generated.resources.shopping_cart
 import poskmp.shared.generated.resources.shift_closing_time_label
 import poskmp.shared.generated.resources.shift_credit_sales
 import poskmp.shared.generated.resources.shift_details_card_title
@@ -323,6 +325,7 @@ fun VentasScreen(
     viewModel: VentasViewModel,
     modifier: Modifier = Modifier,
     onNavigateBack: (() -> Unit)? = null,
+    onAddSaleToTicket: ((List<SaleItem>) -> Unit)? = null,
     scrollToTopTrigger: Int = 0
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -352,6 +355,7 @@ fun VentasScreen(
         onCloseShift = { countedCash, notes -> viewModel.closeShift(countedCash, notes) },
         onClearShiftActionResult = { viewModel.clearShiftActionResult() },
         onReprintSaleReceipt = { sale, items -> viewModel.reprintSaleReceipt(sale, items) },
+        onAddSaleToTicket = onAddSaleToTicket,
         onNavigateBack = onNavigateBack,
         scrollToTopTrigger = scrollToTopTrigger,
         modifier = modifier
@@ -379,6 +383,7 @@ fun VentasScreen(
     onCloseShift: (Double, String?) -> Unit = { _, _ -> },
     onClearShiftActionResult: () -> Unit = {},
     onReprintSaleReceipt: (Sale, List<SaleItem>) -> Unit = { _, _ -> },
+    onAddSaleToTicket: ((List<SaleItem>) -> Unit)? = null,
     onNavigateBack: (() -> Unit)? = null,
     scrollToTopTrigger: Int = 0,
     modifier: Modifier = Modifier
@@ -936,7 +941,8 @@ fun VentasScreen(
             items = items,
             onDismiss = { onSelectSaleForDetail(null) },
             onCancelSale = { onOpenCancelSaleDialog(sale) },
-            onReprintReceipt = { onReprintSaleReceipt(sale, items) }
+            onReprintReceipt = { onReprintSaleReceipt(sale, items) },
+            onAddToTicket = onAddSaleToTicket?.let { callback -> { callback(items) } }
         )
     }
 
@@ -1660,7 +1666,8 @@ internal fun SaleDetailDialog(
     items: List<SaleItem>,
     onDismiss: () -> Unit,
     onCancelSale: () -> Unit,
-    onReprintReceipt: () -> Unit
+    onReprintReceipt: () -> Unit,
+    onAddToTicket: (() -> Unit)? = null
 ) {
     var isReprinting by remember { mutableStateOf(false) }
     val isCancelled = sale.isCancelled
@@ -1782,7 +1789,13 @@ internal fun SaleDetailDialog(
                                     }
                                 }
                             }
-                        }
+                        },
+                        onAddToTicket = if (onAddToTicket != null && items.isNotEmpty()) {
+                            {
+                                onDismiss()
+                                onAddToTicket()
+                            }
+                        } else null
                     )
                 }
             }
@@ -2132,7 +2145,8 @@ private fun SaleDetailFooterActions(
     closeButtonFocusRequester: FocusRequester,
     onDismiss: () -> Unit,
     onCancelSale: () -> Unit,
-    onReprint: () -> Unit
+    onReprint: () -> Unit,
+    onAddToTicket: (() -> Unit)? = null
 ) {
     val closeText = if (isAndroid()) {
         stringResource(Res.string.close_button)
@@ -2140,22 +2154,6 @@ private fun SaleDetailFooterActions(
         "${stringResource(Res.string.close_button)} (Enter)"
     }
     val closeFocusModifier = if (!isAndroid()) Modifier.focusRequester(closeButtonFocusRequester) else Modifier
-
-    if (isCancelled) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
-        ) {
-            OutlinedButton(
-                onClick = onDismiss,
-                shape = MaterialTheme.shapes.small,
-                modifier = closeFocusModifier
-            ) {
-                Text(closeText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        return
-    }
 
     if (isCompactActions) {
         Column(
@@ -2180,25 +2178,46 @@ private fun SaleDetailFooterActions(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (onAddToTicket != null) {
+                FilledTonalButton(
+                    onClick = onAddToTicket,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.shopping_cart),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(Res.string.add_to_ticket),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilledTonalButton(
-                    onClick = onCancelSale,
-                    shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = stringResource(Res.string.cancel_sale_button),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (!isCancelled) {
+                    FilledTonalButton(
+                        onClick = onCancelSale,
+                        shape = MaterialTheme.shapes.small,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.cancel_sale_button),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 OutlinedButton(
                     onClick = onDismiss,
@@ -2215,10 +2234,11 @@ private fun SaleDetailFooterActions(
             }
         }
     } else {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(
                 onClick = onDismiss,
@@ -2226,7 +2246,7 @@ private fun SaleDetailFooterActions(
             ) {
                 Text(closeText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!isCancelled) {
                 FilledTonalButton(
                     onClick = onCancelSale,
                     shape = MaterialTheme.shapes.small,
@@ -2241,23 +2261,41 @@ private fun SaleDetailFooterActions(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Button(
-                    onClick = onReprint,
-                    enabled = !isReprinting,
+            }
+            if (onAddToTicket != null) {
+                FilledTonalButton(
+                    onClick = onAddToTicket,
                     shape = MaterialTheme.shapes.small
                 ) {
                     Icon(
-                        painter = painterResource(Res.drawable.print),
+                        painter = painterResource(Res.drawable.shopping_cart),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = stringResource(Res.string.reprint_receipt_button),
+                        text = stringResource(Res.string.add_to_ticket),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+            Button(
+                onClick = onReprint,
+                enabled = !isReprinting,
+                shape = MaterialTheme.shapes.small
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.print),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(Res.string.reprint_receipt_button),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

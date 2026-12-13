@@ -10,6 +10,7 @@ import com.dnavarro.poskmp.domain.model.CustomerDiscountType
 import com.dnavarro.poskmp.domain.model.CustomerPriceCalculator
 import com.dnavarro.poskmp.domain.model.ReceiptDocument
 import com.dnavarro.poskmp.domain.model.ReceiptItem
+import com.dnavarro.poskmp.domain.model.SaleItem
 import com.dnavarro.poskmp.domain.pricing.AguinaldoCalculator
 import com.dnavarro.poskmp.domain.receipt.ReceiptFormatter
 import com.dnavarro.poskmp.domain.usecase.FindProductByBarcodeUseCase
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -913,6 +915,116 @@ class VentaViewModel(
 
         _cartItems.value = applyPricingRules(currentList)
         _shouldOpenTicketPane.value = true
+    }
+
+    fun addSaleItemsToCart(saleItems: List<SaleItem>) {
+        val validItems = saleItems.filter { it.cantidad > 0.0 }
+        if (validItems.isEmpty()) return
+
+        viewModelScope.launch {
+            val prioritizeDelivery = settingsRepository.prioritizeDeliveryPriceFlow.first()
+            val currentList = _cartItems.value.toMutableList()
+            var changed = false
+
+            for (saleItem in validItems) {
+                val catalogProduct = saleItem.productId
+                    ?.takeIf { !it.startsWith("UNREG-") }
+                    ?.let { repository.getProductById(it) }
+
+                if (catalogProduct != null) {
+                    val regularPrice = if (prioritizeDelivery && catalogProduct.precio_delivery > 0.0) {
+                        catalogProduct.precio_delivery
+                    } else {
+                        catalogProduct.precio
+                    }
+                    val effectiveQty = if (catalogProduct.por_peso == 1L) {
+                        saleItem.cantidad
+                    } else {
+                        (saleItem.cantidad * 1000.0).roundToInt() / 1000.0
+                    }
+                    if (effectiveQty <= 0.0) continue
+
+                    val existingIndex = currentList.indexOfFirst { it.product.id == catalogProduct.id }
+                    if (existingIndex != -1) {
+                        val existing = currentList[existingIndex]
+                        val newQty = existing.quantity + effectiveQty
+                        val finalQty = if (catalogProduct.por_peso == 1L) {
+                            newQty
+                        } else {
+                            (newQty * 1000.0).roundToInt() / 1000.0
+                        }
+                        currentList[existingIndex] = existing.copy(
+                            product = catalogProduct.copy(precio = regularPrice),
+                            quantity = finalQty,
+                            originalPrice = regularPrice,
+                            isManualWholesale = false,
+                            appliedTier = PriceTier.RETAIL,
+                            manualTier = PriceTier.RETAIL
+                        )
+                    } else {
+                        currentList.add(
+                            CartItem(
+                                product = catalogProduct.copy(precio = regularPrice),
+                                quantity = effectiveQty,
+                                originalPrice = regularPrice,
+                                isManualWholesale = false,
+                                appliedTier = PriceTier.RETAIL,
+                                manualTier = PriceTier.RETAIL
+                            )
+                        )
+                    }
+                    changed = true
+                } else {
+                    val now = currentTimeMillis()
+                    val safePrice = if (saleItem.precioUnitario.isFinite() && saleItem.precioUnitario >= 0.0) {
+                        saleItem.precioUnitario
+                    } else {
+                        0.0
+                    }
+                    val safeCost = if (saleItem.costoUnitario.isFinite() && saleItem.costoUnitario >= 0.0) {
+                        saleItem.costoUnitario
+                    } else {
+                        0.0
+                    }
+                    val isWeight = saleItem.cantidad % 1.0 != 0.0
+                    val fallbackProduct = Products(
+                        id = "UNREG-${generateUUID()}",
+                        codigos = "[]",
+                        nombre = saleItem.productNombre,
+                        precio = safePrice,
+                        costo = safeCost,
+                        categoria = "Producto común",
+                        activo = 1L,
+                        por_peso = if (isWeight) 1L else 0L,
+                        precio_mayoreo = 0.0,
+                        es_favorito = 0L,
+                        piezas = 1.0,
+                        precio_delivery = 0.0,
+                        created_at = now,
+                        updated_at = now,
+                        sync_state = "PENDING_INSERT"
+                    )
+                    currentList.add(
+                        CartItem(
+                            product = fallbackProduct,
+                            quantity = saleItem.cantidad,
+                            originalPrice = safePrice,
+                            isManualWholesale = false,
+                            appliedTier = PriceTier.RETAIL,
+                            manualTier = PriceTier.RETAIL,
+                            isPriceLocked = true
+                        )
+                    )
+                    changed = true
+                }
+            }
+
+            if (changed) {
+                pushCartHistory()
+                _cartItems.value = applyPricingRules(currentList)
+                _shouldOpenTicketPane.value = true
+            }
+        }
     }
 
     fun cycleTicketPriceTier() {
