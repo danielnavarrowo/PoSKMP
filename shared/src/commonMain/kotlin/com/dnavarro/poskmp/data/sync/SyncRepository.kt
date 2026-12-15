@@ -1,10 +1,13 @@
 package com.dnavarro.poskmp.data.sync
 
 import com.dnavarro.poskmp.data.SettingsRepository
+import com.dnavarro.poskmp.data.source.local.AguinaldoPictureFileStore
+import com.dnavarro.poskmp.data.source.local.createAguinaldoPictureFileStore
 import com.dnavarro.poskmp.data.source.remote.SupabaseRemoteDataSource
 import com.dnavarro.poskmp.domain.model.DeviceRole
 import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoDto
 import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoItemDto
+import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoPictureDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashMovementDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashierDto
 import com.dnavarro.poskmp.data.source.remote.dto.CustomerDto
@@ -30,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,7 +76,8 @@ interface SyncRepository {
 class SyncRepositoryImpl(
     private val database: AppDatabase,
     private val remoteDataSource: SupabaseRemoteDataSource,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val pictureFileStore: AguinaldoPictureFileStore = createAguinaldoPictureFileStore()
 ) : SyncRepository {
 
     private val _syncState = MutableStateFlow(SyncStateEnum.IDLE)
@@ -82,22 +87,53 @@ class SyncRepositoryImpl(
     override val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
     private val syncMutex = Mutex()
+    private val scheduleMutex = Mutex()
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var pendingDebouncedSyncJob: Job? = null
+    private var pendingSyncIsForced: Boolean = false
     private var lastAttemptTimestamp: Long = 0L
 
     companion object {
         const val ANDROID_MIN_SYNC_INTERVAL_MS = 20 * 1000L // 20 segundos en Android
         const val JVM_MIN_SYNC_INTERVAL_MS = 2 * 60 * 1000L // 2 minutos en JVM
+        private const val FORCED_RETRY_DELAY_MS = 1000L
         val MIN_SYNC_INTERVAL_MS: Long
             get() = if (isAndroid()) ANDROID_MIN_SYNC_INTERVAL_MS else JVM_MIN_SYNC_INTERVAL_MS
     }
 
-    private fun schedulePendingSync(delayMs: Long) {
-        if (pendingDebouncedSyncJob?.isActive == true) return
-        pendingDebouncedSyncJob = syncScope.launch {
-            delay(maxOf(1000L, delayMs + 500L).milliseconds)
-            syncAll()
+    private suspend fun schedulePendingSync(delayMs: Long, force: Boolean = false) {
+        val currentCallerJob = currentCoroutineContext()[Job]
+        scheduleMutex.withLock {
+            val activeJob = pendingDebouncedSyncJob
+            if (activeJob != null && activeJob.isActive && activeJob != currentCallerJob) {
+                if (force && !pendingSyncIsForced) {
+                    activeJob.cancel()
+                } else {
+                    return
+                }
+            }
+            pendingSyncIsForced = force
+            val effectiveDelay = if (force) {
+                maxOf(FORCED_RETRY_DELAY_MS, delayMs)
+            } else {
+                maxOf(FORCED_RETRY_DELAY_MS, delayMs + 500L)
+            }
+            pendingDebouncedSyncJob = syncScope.launch {
+                delay(effectiveDelay.milliseconds)
+                val shouldForce = scheduleMutex.withLock {
+                    val forced = pendingSyncIsForced
+                    if (pendingDebouncedSyncJob == coroutineContext[Job]) {
+                        pendingDebouncedSyncJob = null
+                        pendingSyncIsForced = false
+                    }
+                    forced
+                }
+                if (shouldForce) {
+                    syncAll(force = true)
+                } else {
+                    syncAll()
+                }
+            }
         }
     }
 
@@ -132,7 +168,9 @@ class SyncRepositoryImpl(
 
         // 1. Evitar ejecuciones simultáneas / spam concurrente
         if (syncMutex.isLocked || _syncState.value == SyncStateEnum.SYNCING) {
-            if (!isManual) {
+            if (force) {
+                schedulePendingSync(FORCED_RETRY_DELAY_MS, force = true)
+            } else if (!isManual) {
                 schedulePendingSync(MIN_SYNC_INTERVAL_MS)
             }
             return@withContext Result.success(
@@ -183,8 +221,15 @@ class SyncRepositoryImpl(
         }
 
         syncMutex.withLock {
-            pendingDebouncedSyncJob?.cancel()
-            pendingDebouncedSyncJob = null
+            val callerJob = coroutineContext[Job]
+            scheduleMutex.withLock {
+                val activeJob = pendingDebouncedSyncJob
+                if (activeJob != null && activeJob != callerJob) {
+                    activeJob.cancel()
+                }
+                pendingDebouncedSyncJob = null
+                pendingSyncIsForced = false
+            }
 
             val syncStartTime = currentTimeMillis()
 
@@ -198,6 +243,7 @@ class SyncRepositoryImpl(
                 var totalPulled = 0
                 var earliestDeferredTimestamp: Long? = null
                 var hasDeferredAguinaldoItems = false
+                var hasDeferredAguinaldoPictures = false
 
                 val deviceRole = settingsRepository.deviceRoleFlow.first()
                 val canPushCatalogAndSettings = deviceRole == DeviceRole.ADMIN
@@ -569,6 +615,130 @@ class SyncRepositoryImpl(
                     }
                     totalPushed += unsyncedAguinaldoItems.size
                 }
+
+                val unsyncedAguinaldoPictures = queries.selectUnsyncedAguinaldoPictures().executeAsList()
+                if (unsyncedAguinaldoPictures.isNotEmpty()) {
+                    val pendingUpdates = mutableListOf<com.dnavarro.poskmp.db.Aguinaldo_pictures>()
+                    for (pic in unsyncedAguinaldoPictures) {
+                        when (pic.sync_state) {
+                            "PENDING_DELETE" -> {
+                                val deleteObjectResult = remoteDataSource.deleteAguinaldoPictureObject(
+                                    url = url,
+                                    key = key,
+                                    storagePath = pic.storage_path
+                                )
+                                if (deleteObjectResult.isFailure) {
+                                    throw deleteObjectResult.exceptionOrNull()
+                                        ?: Exception("Error al eliminar imagen de aguinaldo en Storage")
+                                }
+                                val tombstoneDto = AguinaldoPictureDto(
+                                    id = pic.id,
+                                    aguinaldoId = pic.aguinaldo_id,
+                                    storagePath = pic.storage_path,
+                                    mimeType = pic.mime_type,
+                                    fileSizeBytes = pic.file_size_bytes,
+                                    sortOrder = pic.orden.toInt(),
+                                    isActive = false,
+                                    createdAt = pic.created_at,
+                                    updatedAt = pic.updated_at
+                                )
+                                val pushTombstoneResult = remoteDataSource.pushAguinaldoPictures(
+                                    url = url,
+                                    key = key,
+                                    pictures = listOf(tombstoneDto)
+                                )
+                                if (pushTombstoneResult.isFailure) {
+                                    throw pushTombstoneResult.exceptionOrNull()
+                                        ?: Exception("Error al subir eliminación de imagen de aguinaldo")
+                                }
+                                queries.updateAguinaldoPictureSyncState(sync_state = "SYNCED", id = pic.id)
+                                totalPushed++
+                            }
+                            "PENDING_INSERT" -> {
+                                val bytes = pictureFileStore.readPicture(pic.storage_path, pic.local_file_path)
+                                if (bytes == null) {
+                                    println("WARN: Missing local file for aguinaldo_picture id=${pic.id}, storagePath=${pic.storage_path}; marking inactive and synced")
+                                    queries.upsertSyncedAguinaldoPicture(
+                                        id = pic.id,
+                                        aguinaldo_id = pic.aguinaldo_id,
+                                        storage_path = pic.storage_path,
+                                        mime_type = pic.mime_type,
+                                        file_size_bytes = pic.file_size_bytes,
+                                        orden = pic.orden,
+                                        activo = 0L,
+                                        created_at = pic.created_at,
+                                        updated_at = pic.updated_at,
+                                        local_file_path = null
+                                    )
+                                } else {
+                                    val uploadResult = remoteDataSource.uploadAguinaldoPictureObject(
+                                        url = url,
+                                        key = key,
+                                        storagePath = pic.storage_path,
+                                        bytes = bytes,
+                                        mimeType = pic.mime_type
+                                    )
+                                    if (uploadResult.isFailure) {
+                                        throw uploadResult.exceptionOrNull()
+                                            ?: Exception("Error al subir imagen de aguinaldo a Storage")
+                                    }
+                                    val insertDto = AguinaldoPictureDto(
+                                        id = pic.id,
+                                        aguinaldoId = pic.aguinaldo_id,
+                                        storagePath = pic.storage_path,
+                                        mimeType = pic.mime_type,
+                                        fileSizeBytes = pic.file_size_bytes,
+                                        sortOrder = pic.orden.toInt(),
+                                        isActive = pic.activo == 1L,
+                                        createdAt = pic.created_at,
+                                        updatedAt = pic.updated_at
+                                    )
+                                    val pushMetaResult = remoteDataSource.pushAguinaldoPictures(
+                                        url = url,
+                                        key = key,
+                                        pictures = listOf(insertDto)
+                                    )
+                                    if (pushMetaResult.isFailure) {
+                                        throw pushMetaResult.exceptionOrNull()
+                                            ?: Exception("Error al subir metadatos de imagen de aguinaldo")
+                                    }
+                                    queries.updateAguinaldoPictureSyncState(sync_state = "SYNCED", id = pic.id)
+                                    totalPushed++
+                                }
+                            }
+                            else -> {
+                                pendingUpdates.add(pic)
+                            }
+                        }
+                    }
+
+                    if (pendingUpdates.isNotEmpty()) {
+                        val updateDtos = pendingUpdates.map { pic ->
+                            AguinaldoPictureDto(
+                                id = pic.id,
+                                aguinaldoId = pic.aguinaldo_id,
+                                storagePath = pic.storage_path,
+                                mimeType = pic.mime_type,
+                                fileSizeBytes = pic.file_size_bytes,
+                                sortOrder = pic.orden.toInt(),
+                                isActive = pic.activo == 1L,
+                                createdAt = pic.created_at,
+                                updatedAt = pic.updated_at
+                            )
+                        }
+                        val pushUpdatesResult = remoteDataSource.pushAguinaldoPictures(url, key, updateDtos)
+                        if (pushUpdatesResult.isFailure) {
+                            throw pushUpdatesResult.exceptionOrNull()
+                                ?: Exception("Error al actualizar imágenes de aguinaldo")
+                        }
+                        queries.transaction {
+                            for ((id) in pendingUpdates) {
+                                queries.updateAguinaldoPictureSyncState(sync_state = "SYNCED", id = id)
+                            }
+                        }
+                        totalPushed += pendingUpdates.size
+                    }
+                }
             }
 
             // F) Ajustes de Negocio (Márgenes, Redondeo, Datos de Tienda, Políticas - Solo ADMIN)
@@ -784,6 +954,76 @@ class SyncRepositoryImpl(
                 }
             }
             totalPulled += remoteAguinaldoItems.size
+
+            // 3d) Imágenes de Aguinaldos Remotas (Aguinaldo Pictures)
+            val pulledAguinaldoPicturesResult = remoteDataSource.pullAguinaldoPictures(url, key, lastSync)
+            if (pulledAguinaldoPicturesResult.isFailure) {
+                throw pulledAguinaldoPicturesResult.exceptionOrNull()
+                    ?: Exception("Error al descargar imágenes de aguinaldos")
+            }
+            val remoteAguinaldoPictures = pulledAguinaldoPicturesResult.getOrDefault(emptyList())
+            if (remoteAguinaldoPictures.isNotEmpty()) {
+                val existingAguinaldoIds = queries.selectAllAguinaldoIds().executeAsList().toHashSet()
+                val filesToDeleteAfterCommit = mutableListOf<Pair<String, String?>>()
+                queries.transaction {
+                    for ((id, aguinaldoId, storagePath, mimeType, fileSizeBytes, sortOrder, isActive, createdAt, updatedAt) in remoteAguinaldoPictures) {
+                        if (!existingAguinaldoIds.contains(aguinaldoId)) {
+                            println("WARN: Deferring aguinaldo_picture id=$id due to missing parent aguinaldo_id=$aguinaldoId")
+                            earliestDeferredTimestamp = minOf(
+                                earliestDeferredTimestamp ?: Long.MAX_VALUE,
+                                updatedAt
+                            )
+                            hasDeferredAguinaldoPictures = true
+                            continue
+                        }
+                        val local = queries.selectAguinaldoPictureById(id).executeAsOneOrNull()
+                        val shouldUpsert = local == null || if (local.sync_state != "SYNCED") {
+                            updatedAt > local.updated_at
+                        } else {
+                            forceFullSync || updatedAt >= local.updated_at
+                        }
+                        if (shouldUpsert) {
+                            val effectiveCreatedAt = local?.created_at?.takeIf { it > 0L }
+                                ?: createdAt.takeIf { it > 0L }
+                                ?: updatedAt
+                            if (!isActive) {
+                                queries.upsertSyncedAguinaldoPicture(
+                                    id = id,
+                                    aguinaldo_id = aguinaldoId,
+                                    storage_path = storagePath,
+                                    mime_type = mimeType,
+                                    file_size_bytes = fileSizeBytes,
+                                    orden = sortOrder.toLong(),
+                                    activo = 0L,
+                                    created_at = effectiveCreatedAt,
+                                    updated_at = updatedAt,
+                                    local_file_path = null
+                                )
+                                filesToDeleteAfterCommit.add(storagePath to local?.local_file_path)
+                            } else {
+                                queries.upsertSyncedAguinaldoPicture(
+                                    id = id,
+                                    aguinaldo_id = aguinaldoId,
+                                    storage_path = storagePath,
+                                    mime_type = mimeType,
+                                    file_size_bytes = fileSizeBytes,
+                                    orden = sortOrder.toLong(),
+                                    activo = 1L,
+                                    created_at = effectiveCreatedAt,
+                                    updated_at = updatedAt,
+                                    local_file_path = local?.local_file_path
+                                )
+                            }
+                        }
+                    }
+                }
+                for ((storagePath, localPath) in filesToDeleteAfterCommit) {
+                    try {
+                        pictureFileStore.deletePicture(storagePath, localPath)
+                    } catch (_: Exception) {}
+                }
+            }
+            totalPulled += remoteAguinaldoPictures.size
 
             // 4) Turnos de Caja Remotos (Shifts)
             val pulledShiftsResult = remoteDataSource.pullShifts(url, key, lastSync)
@@ -1064,7 +1304,7 @@ class SyncRepositoryImpl(
             // but do not advance past any deferred record's timestamp.
             // If aguinaldo_items were deferred, keep lastSync unchanged so a parent
             // aguinaldo with an earlier updated_at than the child is still pulled next sync.
-            val targetWatermark = if (hasDeferredAguinaldoItems) {
+            val targetWatermark = if (hasDeferredAguinaldoItems || hasDeferredAguinaldoPictures) {
                 lastSync
             } else if (earliestDeferredTimestamp != null) {
                 minOf(syncStartTime, earliestDeferredTimestamp - 1L).coerceAtLeast(lastSync)

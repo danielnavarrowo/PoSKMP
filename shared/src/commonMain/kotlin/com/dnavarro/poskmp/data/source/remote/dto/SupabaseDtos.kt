@@ -288,3 +288,24 @@ data class AguinaldoItemDto(
     val updatedAt: Long
 )
 
+@Serializable
+data class AguinaldoPictureDto(
+    val id: String,
+    @SerialName("aguinaldo_id")
+    val aguinaldoId: String,
+    @SerialName("storage_path")
+    val storagePath: String,
+    @SerialName("mime_type")
+    val mimeType: String = "image/jpeg",
+    @SerialName("file_size_bytes")
+    val fileSizeBytes: Long = 0L,
+    @SerialName("orden")
+    val sortOrder: Int = 0,
+    @SerialName("activo")
+    val isActive: Boolean = true,
+    @SerialName("created_at")
+    val createdAt: Long = 0L,
+    @SerialName("updated_at")
+    val updatedAt: Long
+)
+

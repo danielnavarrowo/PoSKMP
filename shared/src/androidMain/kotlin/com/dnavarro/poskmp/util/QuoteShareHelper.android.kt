@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.FileProvider
@@ -18,6 +19,7 @@ import com.dnavarro.poskmp.domain.model.ReceiptAlignment
 import com.dnavarro.poskmp.domain.model.ReceiptDocument
 import com.dnavarro.poskmp.domain.model.ReceiptFontFamily
 import com.dnavarro.poskmp.domain.model.ReceiptLine
+import com.dnavarro.poskmp.domain.model.aguinaldoPictureExtensionForMimeType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,7 +33,7 @@ import kotlin.math.ceil
 private const val GOOGLE_SANS_FLEX_ASSET_PATH =
     "composeResources/poskmp.shared.generated.resources/font/GoogleSansFlex.ttf"
 private const val QUOTES_CACHE_DIR = "quotes"
-private const val MAX_CACHED_QUOTE_FILES = 5
+private const val MAX_CACHED_QUOTE_FILES = 30
 private const val QUOTE_CACHE_TTL_MS = 60L * 60L * 1000L
 
 actual object QuoteShareHelper {
@@ -49,6 +51,7 @@ actual object QuoteShareHelper {
         document: ReceiptDocument,
         plainTextSummary: String,
         title: String,
+        attachments: List<SharedQuoteAttachment>,
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit
     ) {
@@ -65,7 +68,7 @@ actual object QuoteShareHelper {
                 val quotesDir = File(context.cacheDir, QUOTES_CACHE_DIR).apply { mkdirs() }
                 val now = System.currentTimeMillis()
                 val existingQuotes = quotesDir.listFiles { file ->
-                    file.isFile && file.name.startsWith("cotizacion_") && file.name.endsWith(".png")
+                    file.isFile && file.name.startsWith("cotizacion_")
                 }?.sortedByDescending { it.lastModified() }.orEmpty()
                 existingQuotes.forEachIndexed { index, candidate ->
                     val isTooOld = (now - candidate.lastModified()) > QUOTE_CACHE_TTL_MS
@@ -78,9 +81,10 @@ actual object QuoteShareHelper {
                     }
                 }
 
+                val seq = shareFileSequence.incrementAndGet()
                 val pngFile = File(
                     quotesDir,
-                    "cotizacion_${now}_${shareFileSequence.incrementAndGet()}.png"
+                    "cotizacion_${now}_${seq}.png"
                 )
                 FileOutputStream(pngFile).use { output ->
                     if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
@@ -89,18 +93,48 @@ actual object QuoteShareHelper {
                     output.flush()
                 }
 
-                val uri = FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    pngFile
-                )
+                val authority = "${context.packageName}.fileprovider"
+                val receiptUri = FileProvider.getUriForFile(context, authority, pngFile)
 
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "image/png"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, title)
-                    clipData = ClipData.newRawUri("", uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val attachmentUris = mutableListOf<Uri>()
+                attachments.filter { it.bytes.isNotEmpty() }.forEachIndexed { index, attachment ->
+                    val ext = aguinaldoPictureExtensionForMimeType(attachment.mimeType) ?: "webp"
+                    val attachmentFile = File(
+                        quotesDir,
+                        "cotizacion_${now}_${seq}_foto_${index + 1}.$ext"
+                    )
+                    FileOutputStream(attachmentFile).use { output ->
+                        output.write(attachment.bytes)
+                        output.flush()
+                    }
+                    attachmentUris.add(FileProvider.getUriForFile(context, authority, attachmentFile))
+                }
+
+                val shareIntent = if (attachmentUris.isEmpty()) {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, receiptUri)
+                        putExtra(Intent.EXTRA_SUBJECT, title)
+                        clipData = ClipData.newRawUri("", receiptUri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                } else {
+                    val uris = ArrayList<Uri>(1 + attachmentUris.size).apply {
+                        add(receiptUri)
+                        addAll(attachmentUris)
+                    }
+                    val clip = ClipData.newRawUri("", uris.first()).apply {
+                        for (i in 1 until uris.size) {
+                            addItem(ClipData.Item(uris[i]))
+                        }
+                    }
+                    Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                        type = "image/*"
+                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        putExtra(Intent.EXTRA_SUBJECT, title)
+                        clipData = clip
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
                 }
                 val chooser = Intent.createChooser(shareIntent, title).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

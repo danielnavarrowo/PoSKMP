@@ -1,6 +1,7 @@
 package com.dnavarro.poskmp.di
 
 import app.cash.sqldelight.db.SqlDriver
+import com.dnavarro.poskmp.data.AguinaldoPictureLoader
 import com.dnavarro.poskmp.data.AguinaldoRepository
 import com.dnavarro.poskmp.data.AguinaldoRepositoryImpl
 import com.dnavarro.poskmp.data.CustomerRepository
@@ -18,11 +19,13 @@ import com.dnavarro.poskmp.data.backup.BackupRepositoryImpl
 import com.dnavarro.poskmp.data.backup.DatabaseBackupDriver
 import com.dnavarro.poskmp.data.getDataStore
 import com.dnavarro.poskmp.data.source.local.AguinaldoLocalDataSource
+import com.dnavarro.poskmp.data.source.local.AguinaldoPictureFileStore
 import com.dnavarro.poskmp.data.source.local.CustomerLocalDataSource
 import com.dnavarro.poskmp.data.source.local.ProductLocalDataSource
 import com.dnavarro.poskmp.data.source.local.SaleLocalDataSource
 import com.dnavarro.poskmp.data.source.local.ShiftLocalDataSource
 import com.dnavarro.poskmp.data.source.local.SqlDelightAguinaldoLocalDataSource
+import com.dnavarro.poskmp.data.source.local.createAguinaldoPictureFileStore
 import com.dnavarro.poskmp.data.source.local.SqlDelightCustomerDataSource
 import com.dnavarro.poskmp.data.source.local.SqlDelightProductDataSource
 import com.dnavarro.poskmp.data.source.local.SqlDelightSaleDataSource
@@ -73,6 +76,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
+import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
@@ -92,12 +96,14 @@ val dataModule = module {
     single<ReceiptPrinter> { createReceiptPrinter() }
     singleOf(::UpdateRepository)
     single<SupabaseRemoteDataSource> { SupabaseRemoteDataSourceImpl() }
-    single<SyncRepository> { SyncRepositoryImpl(get(), get(), get()) }
+    single<AguinaldoPictureFileStore> { createAguinaldoPictureFileStore() }
+    single { AguinaldoPictureLoader(get(), get(), get(), get()) }
+    single<SyncRepository> { SyncRepositoryImpl(get(), get(), get(), get()) }
     singleOf(::DatabaseBackupDriver)
     singleOf(::BackupRepositoryImpl) bind BackupRepository::class
     singleOf(::SqlDelightShiftDataSource) bind ShiftLocalDataSource::class
     singleOf(::ShiftRepositoryImpl) bind ShiftRepository::class
-    singleOf(::SqlDelightAguinaldoLocalDataSource) bind AguinaldoLocalDataSource::class
+    single<AguinaldoLocalDataSource> { SqlDelightAguinaldoLocalDataSource(get(), get()) }
     singleOf(::AguinaldoRepositoryImpl) bind AguinaldoRepository::class
 }
 
@@ -123,7 +129,7 @@ val domainModule = module {
     factoryOf(::GetShiftSummaryUseCase)
     factoryOf(::SaveCashierUseCase)
     factoryOf(::DeleteCashierUseCase)
-    factoryOf(::ResetAppToFactoryDefaultsUseCase)
+    factory { ResetAppToFactoryDefaultsUseCase(get(), get(), get()) }
     factoryOf(::CancelSaleUseCase)
     factoryOf(::ObserveComputedAguinaldosUseCase)
     factoryOf(::SaveAguinaldoUseCase)
@@ -136,7 +142,7 @@ val viewModelModule = module {
     viewModelOf(::VentaViewModel)
     viewModelOf(::ClientesViewModel)
     viewModelOf(::AjustesViewModel)
-    viewModelOf(::AguinaldosViewModel)
+    viewModel { AguinaldosViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModelOf(::VentasViewModel)
 }
 

@@ -15,8 +15,10 @@ class AguinaldoRepositoryImpl(
     override suspend fun getAguinaldoById(id: String): Aguinaldo? =
         localDataSource.getAguinaldoById(id)
 
-    override suspend fun saveAguinaldo(aguinaldo: Aguinaldo): Aguinaldo =
-        localDataSource.saveAguinaldo(aguinaldo)
+    override suspend fun saveAguinaldo(
+        aguinaldo: Aguinaldo,
+        pendingPictureBytes: Map<String, ByteArray>
+    ): Aguinaldo = localDataSource.saveAguinaldo(aguinaldo, pendingPictureBytes)
 
     override suspend fun deleteAguinaldo(id: String) {
         localDataSource.softDeleteAguinaldo(id = id, updatedAt = currentTimeMillis())

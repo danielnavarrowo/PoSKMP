@@ -4,6 +4,7 @@ import com.dnavarro.poskmp.db.Products
 import com.dnavarro.poskmp.domain.model.AguinaldoPriceTier
 import com.dnavarro.poskmp.domain.model.AguinaldoQuote
 import com.dnavarro.poskmp.domain.model.ComputedAguinaldo
+import com.dnavarro.poskmp.domain.model.MAX_AGUINALDO_PICTURES
 import com.dnavarro.poskmp.domain.model.ReceiptDocument
 import com.dnavarro.poskmp.domain.model.ReceiptSettings
 
@@ -13,6 +14,47 @@ data class AguinaldoDraftItem(
     val piecesText: String = "1",
     val priceTier: AguinaldoPriceTier = AguinaldoPriceTier.REGULAR
 )
+
+data class AguinaldoDraftPicture(
+    val draftKey: String,
+    val existingId: String? = null,
+    val storagePath: String? = null,
+    val mimeType: String = "image/jpeg",
+    val fileSizeBytes: Long = 0L,
+    val localBytes: ByteArray? = null,
+    val localFilePath: String? = null,
+    val sortOrder: Int = 0
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other == null || this::class != other::class) return false
+
+        other as AguinaldoDraftPicture
+
+        if (draftKey != other.draftKey) return false
+        if (existingId != other.existingId) return false
+        if (storagePath != other.storagePath) return false
+        if (mimeType != other.mimeType) return false
+        if (fileSizeBytes != other.fileSizeBytes) return false
+        if (!localBytes.contentEquals(other.localBytes)) return false
+        if (localFilePath != other.localFilePath) return false
+        if (sortOrder != other.sortOrder) return false
+
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = draftKey.hashCode()
+        result = 31 * result + existingId.hashCode()
+        result = 31 * result + storagePath.hashCode()
+        result = 31 * result + mimeType.hashCode()
+        result = 31 * result + fileSizeBytes.hashCode()
+        result = 31 * result + (localBytes?.contentHashCode() ?: 0)
+        result = 31 * result + localFilePath.hashCode()
+        result = 31 * result + sortOrder
+        return result
+    }
+}
 
 enum class AguinaldoFormStep {
     SELECT_PRODUCTS,
@@ -37,6 +79,7 @@ sealed interface AguinaldoFormError {
     data object InvalidLabor : AguinaldoFormError
     data object InvalidTargetPrice : AguinaldoFormError
     data object TargetBelowSubtotal : AguinaldoFormError
+    data class PictureLimitExceeded(val maxPictures: Int = MAX_AGUINALDO_PICTURES) : AguinaldoFormError
     data class Custom(val rawMessage: String?) : AguinaldoFormError
 }
 
@@ -69,6 +112,9 @@ data class AguinaldosUiState(
     val draftTargetPriceText: String = "",
     val isTargetPriceBelowSubtotal: Boolean = false,
     val draftItems: List<AguinaldoDraftItem> = emptyList(),
+    val draftPictures: List<AguinaldoDraftPicture> = emptyList(),
+    val removedPictureIds: Set<String> = emptySet(),
+    val pictureError: String? = null,
     val draftComputed: ComputedAguinaldo? = null,
     val formError: AguinaldoFormError? = null,
     val isSaving: Boolean = false,

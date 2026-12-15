@@ -182,6 +182,22 @@ object DatabaseMigrator {
                 sync_state   TEXT    NOT NULL DEFAULT 'PENDING_INSERT',
                 FOREIGN KEY (aguinaldo_id) REFERENCES aguinaldos(id) ON DELETE CASCADE
             );
+            """.trimIndent(),
+            """
+            CREATE TABLE IF NOT EXISTS aguinaldo_pictures (
+                id              TEXT    PRIMARY KEY NOT NULL,
+                aguinaldo_id    TEXT    NOT NULL,
+                storage_path    TEXT    NOT NULL,
+                mime_type       TEXT    NOT NULL DEFAULT 'image/jpeg',
+                file_size_bytes INTEGER NOT NULL DEFAULT 0,
+                orden           INTEGER NOT NULL DEFAULT 0,
+                activo          INTEGER NOT NULL DEFAULT 1,
+                created_at      INTEGER NOT NULL,
+                updated_at      INTEGER NOT NULL,
+                local_file_path TEXT    DEFAULT NULL,
+                sync_state      TEXT    NOT NULL DEFAULT 'PENDING_INSERT',
+                FOREIGN KEY (aguinaldo_id) REFERENCES aguinaldos(id) ON DELETE CASCADE
+            );
             """.trimIndent()
         )
 
@@ -291,6 +307,17 @@ object DatabaseMigrator {
         ensureColumnExists(driver, "aguinaldo_items", "updated_at", "INTEGER NOT NULL DEFAULT 0")
         ensureColumnExists(driver, "aguinaldo_items", "sync_state", "TEXT NOT NULL DEFAULT 'PENDING_INSERT'")
 
+        // Migrate aguinaldo_pictures columns
+        ensureColumnExists(driver, "aguinaldo_pictures", "storage_path", "TEXT NOT NULL DEFAULT ''")
+        ensureColumnExists(driver, "aguinaldo_pictures", "mime_type", "TEXT NOT NULL DEFAULT 'image/jpeg'")
+        ensureColumnExists(driver, "aguinaldo_pictures", "file_size_bytes", "INTEGER NOT NULL DEFAULT 0")
+        ensureColumnExists(driver, "aguinaldo_pictures", "orden", "INTEGER NOT NULL DEFAULT 0")
+        ensureColumnExists(driver, "aguinaldo_pictures", "activo", "INTEGER NOT NULL DEFAULT 1")
+        ensureColumnExists(driver, "aguinaldo_pictures", "created_at", "INTEGER NOT NULL DEFAULT 0")
+        ensureColumnExists(driver, "aguinaldo_pictures", "updated_at", "INTEGER NOT NULL DEFAULT 0")
+        ensureColumnExists(driver, "aguinaldo_pictures", "local_file_path", "TEXT DEFAULT NULL")
+        ensureColumnExists(driver, "aguinaldo_pictures", "sync_state", "TEXT NOT NULL DEFAULT 'PENDING_INSERT'")
+
         // Deduplicate duplicate names or non-empty barcodes if any before creating unique indexes
         try {
             driver.execute(null, """
@@ -347,7 +374,10 @@ object DatabaseMigrator {
             "CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_aguinaldo_id ON aguinaldo_items(aguinaldo_id)",
             "CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_product_id ON aguinaldo_items(product_id)",
             "CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_activo ON aguinaldo_items(activo)",
-            "CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_updated_at ON aguinaldo_items(updated_at)"
+            "CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_updated_at ON aguinaldo_items(updated_at)",
+            "CREATE INDEX IF NOT EXISTS idx_aguinaldo_pictures_aguinaldo_id ON aguinaldo_pictures(aguinaldo_id)",
+            "CREATE INDEX IF NOT EXISTS idx_aguinaldo_pictures_activo ON aguinaldo_pictures(activo)",
+            "CREATE INDEX IF NOT EXISTS idx_aguinaldo_pictures_updated_at ON aguinaldo_pictures(updated_at)"
         )
 
         for (sql in indexStatements) {

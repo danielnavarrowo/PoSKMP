@@ -4,6 +4,7 @@ import com.dnavarro.poskmp.domain.model.ReceiptAlignment
 import com.dnavarro.poskmp.domain.model.ReceiptDocument
 import com.dnavarro.poskmp.domain.model.ReceiptFontFamily
 import com.dnavarro.poskmp.domain.model.ReceiptLine
+import com.dnavarro.poskmp.domain.model.aguinaldoPictureExtensionForMimeType
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.FileDialog
@@ -35,6 +36,7 @@ actual object QuoteShareHelper {
         document: ReceiptDocument,
         plainTextSummary: String,
         title: String,
+        attachments: List<SharedQuoteAttachment>,
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit
     ) {
@@ -76,13 +78,21 @@ actual object QuoteShareHelper {
                 if (file != null && directory != null) {
                     val normalized = normalizePngFileName(file)
                     val destFile = File(directory, normalized)
-                    if (!ImageIO.write(image, "png", destFile)) {
-                        throw IllegalStateException("Formato PNG no soportado.")
-                    }
-                    if (clipboardCopied) {
-                        onSuccess("Cotización copiada al portapapeles y guardada en: ${destFile.absolutePath}")
+                    val savedFiles = writeSharedQuoteFiles(image, destFile, attachments)
+                    val attachmentCount = (savedFiles.size - 1).coerceAtLeast(0)
+                    val location = destFile.parentFile?.absolutePath ?: destFile.absolutePath
+                    if (attachmentCount > 0) {
+                        if (clipboardCopied) {
+                            onSuccess("Cotización copiada al portapapeles; recibo y $attachmentCount foto(s) guardados en: $location")
+                        } else {
+                            onSuccess("Recibo y $attachmentCount foto(s) guardados en: $location")
+                        }
                     } else {
-                        onSuccess("Imagen guardada en: ${destFile.absolutePath}")
+                        if (clipboardCopied) {
+                            onSuccess("Cotización copiada al portapapeles y guardada en: ${destFile.absolutePath}")
+                        } else {
+                            onSuccess("Imagen guardada en: ${destFile.absolutePath}")
+                        }
                     }
                 } else {
                     if (clipboardCopied) {
@@ -99,6 +109,29 @@ actual object QuoteShareHelper {
                 }
             }
         }
+    }
+
+    internal fun writeSharedQuoteFiles(
+        receiptImage: BufferedImage,
+        destFile: File,
+        attachments: List<SharedQuoteAttachment>
+    ): List<File> {
+        destFile.parentFile?.mkdirs()
+        if (!ImageIO.write(receiptImage, "png", destFile)) {
+            throw IllegalStateException("Formato PNG no soportado.")
+        }
+        val savedFiles = mutableListOf(destFile)
+        val baseName = destFile.name.substringBeforeLast('.', destFile.name)
+            .ifBlank { "cotizacion_aguinaldo" }
+        val parentDir = destFile.parentFile
+
+        attachments.filter { it.bytes.isNotEmpty() }.forEachIndexed { index, attachment ->
+            val ext = aguinaldoPictureExtensionForMimeType(attachment.mimeType) ?: "webp"
+            val attachmentFile = File(parentDir, "${baseName}_foto_${index + 1}.$ext")
+            attachmentFile.writeBytes(attachment.bytes)
+            savedFiles.add(attachmentFile)
+        }
+        return savedFiles
     }
 
     actual fun copyQuoteText(

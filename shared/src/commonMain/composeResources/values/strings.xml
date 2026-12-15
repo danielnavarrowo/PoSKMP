@@ -1154,4 +1154,19 @@
     <string name="aguinaldo_error_save_failed">No se pudo guardar el aguinaldo.</string>
     <string name="aguinaldo_error_delete_failed">No se pudo eliminar el aguinaldo.</string>
     <string name="aguinaldo_error_unknown">Error desconocido</string>
+
+    <!-- Imágenes de Aguinaldos -->
+    <string name="aguinaldo_pictures_section_title_fmt">Imágenes (%1$d/%2$d)</string>
+    <string name="aguinaldo_pictures_pick_button">Seleccionar fotos</string>
+    <string name="aguinaldo_pictures_camera_button">Tomar foto</string>
+    <string name="aguinaldo_pictures_empty_hint">Agrega hasta %1$d fotos de referencia (opcional).</string>
+    <string name="aguinaldo_pictures_remove_desc">Quitar imagen</string>
+    <string name="aguinaldo_pictures_preview_desc">Ver imagen %1$d de %2$d</string>
+    <string name="aguinaldo_error_picture_limit_fmt">Máximo %1$d imágenes por aguinaldo.</string>
+    <string name="aguinaldo_picture_viewer_title">Imágenes del aguinaldo</string>
+    <string name="aguinaldo_picture_viewer_counter_fmt">%1$d / %2$d</string>
+    <string name="aguinaldo_picture_viewer_previous_desc">Imagen anterior</string>
+    <string name="aguinaldo_picture_viewer_next_desc">Imagen siguiente</string>
+    <string name="aguinaldo_picture_load_failed">No se pudo cargar la imagen. Verifica tu conexión o vuelve a intentarlo.</string>
+    <string name="aguinaldo_picture_retry_button">Reintentar</string>
 </resources>

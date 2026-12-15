@@ -35,6 +35,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,7 +49,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dnavarro.poskmp.data.AguinaldoPictureLoader
 import com.dnavarro.poskmp.domain.model.ComputedAguinaldo
+import com.dnavarro.poskmp.domain.model.MAX_AGUINALDO_PICTURES
 import com.dnavarro.poskmp.theme.ShapeDefaults
 import com.dnavarro.poskmp.theme.googleFlexNumeric
 import com.dnavarro.poskmp.ui.components.AppSearchBar
@@ -54,6 +59,7 @@ import com.dnavarro.poskmp.ui.components.AppVerticalScrollbar
 import com.dnavarro.poskmp.util.formatPrice
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import poskmp.shared.generated.resources.Res
 import poskmp.shared.generated.resources.aguinaldo_card_sale_price_fmt
 import poskmp.shared.generated.resources.aguinaldo_card_subtotal_fmt
@@ -94,6 +100,8 @@ fun AguinaldosSection(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pictureLoader = koinInject<AguinaldoPictureLoader>()
+    var viewerState by remember { mutableStateOf<Pair<ComputedAguinaldo, Int>?>(null) }
     val listState = rememberLazyListState()
     val missingProductLabel = stringResource(Res.string.aguinaldo_product_missing_label)
     val focusManager = LocalFocusManager.current
@@ -209,10 +217,14 @@ fun AguinaldosSection(
                         ) { index, computed ->
                             AguinaldoListCard(
                                 computed = computed,
+                                pictureLoader = pictureLoader,
                                 shape = singleColumnListItemShape(
                                     index = index,
                                     totalCount = uiState.filteredAguinaldos.size
                                 ),
+                                onPictureClick = { picIndex ->
+                                    viewerState = computed to picIndex
+                                },
                                 onQuoteClick = {
                                     viewModel.openQuoteDialog(
                                         computed = computed,
@@ -268,13 +280,20 @@ fun AguinaldosSection(
                 )
             },
             onRemoveItem = { productId -> viewModel.removeDraftItem(productId) },
-            onSave = { viewModel.saveDraft() }
+            onSave = { viewModel.saveDraft() },
+            pictureLoader = pictureLoader,
+            onPicturesPicked = { viewModel.onPicturesPicked(it) },
+            onPictureCaptured = { viewModel.onPictureCaptured(it) },
+            onPictureSelectionError = { viewModel.onPictureSelectionError(it) },
+            onRemovePicture = { viewModel.removeDraftPicture(it) },
+            onClearPictureError = { viewModel.clearPictureError() }
         )
     }
 
     if (uiState.quoteTarget != null) {
         AguinaldoQuoteDialog(
             uiState = uiState,
+            pictureLoader = pictureLoader,
             onDismiss = { viewModel.dismissQuoteDialog() },
             onQuantityChange = { viewModel.onQuoteQuantityChange(it) },
             onSelectTab = { tab ->
@@ -293,12 +312,31 @@ fun AguinaldosSection(
             }
         )
     }
+
+    viewerState?.let { (target, initialIndex) ->
+        val sources = remember(target.aguinaldo.pictures) {
+            target.aguinaldo.pictures
+                .take(MAX_AGUINALDO_PICTURES)
+                .map { it.toPictureSource() }
+        }
+        if (sources.isNotEmpty()) {
+            AguinaldoPictureViewerDialog(
+                pictures = sources,
+                initialIndex = initialIndex,
+                title = target.aguinaldo.name,
+                pictureLoader = pictureLoader,
+                onDismiss = { viewerState = null }
+            )
+        }
+    }
 }
 
 @Composable
 private fun AguinaldoListCard(
     computed: ComputedAguinaldo,
+    pictureLoader: AguinaldoPictureLoader?,
     shape: Shape,
+    onPictureClick: (Int) -> Unit,
     onQuoteClick: () -> Unit,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit
@@ -399,6 +437,16 @@ private fun AguinaldoListCard(
                     )
 
                 }
+            }
+
+            if (computed.aguinaldo.pictures.isNotEmpty()) {
+                AguinaldoPictureStrip(
+                    pictures = computed.aguinaldo.pictures,
+                    pictureLoader = pictureLoader,
+                    onPictureClick = onPictureClick,
+                    thumbnailSize = 44.dp,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             Row(

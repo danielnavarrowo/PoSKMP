@@ -1245,3 +1245,95 @@ ON CONFLICT(id) DO UPDATE SET
 
 deleteAllAguinaldoItems:
 DELETE FROM aguinaldo_items;
+
+CREATE TABLE aguinaldo_pictures (
+    id              TEXT    PRIMARY KEY NOT NULL,
+    aguinaldo_id    TEXT    NOT NULL,
+    storage_path    TEXT    NOT NULL,
+    mime_type       TEXT    NOT NULL DEFAULT 'image/jpeg',
+    file_size_bytes INTEGER NOT NULL DEFAULT 0,
+    orden           INTEGER NOT NULL DEFAULT 0,
+    activo          INTEGER NOT NULL DEFAULT 1,
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    local_file_path TEXT    DEFAULT NULL,
+    sync_state      TEXT    NOT NULL DEFAULT 'PENDING_INSERT',
+    FOREIGN KEY (aguinaldo_id) REFERENCES aguinaldos(id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_aguinaldo_pictures_aguinaldo_id ON aguinaldo_pictures(aguinaldo_id);
+CREATE INDEX idx_aguinaldo_pictures_activo ON aguinaldo_pictures(activo);
+CREATE INDEX idx_aguinaldo_pictures_updated_at ON aguinaldo_pictures(updated_at);
+
+-- Aguinaldo Pictures Queries
+selectActiveAguinaldoPictures:
+SELECT * FROM aguinaldo_pictures WHERE activo = 1 ORDER BY orden ASC, created_at ASC, id ASC;
+
+selectActivePicturesByAguinaldoId:
+SELECT * FROM aguinaldo_pictures WHERE aguinaldo_id = ? AND activo = 1 ORDER BY orden ASC, created_at ASC, id ASC;
+
+selectAllPicturesByAguinaldoId:
+SELECT * FROM aguinaldo_pictures WHERE aguinaldo_id = ? ORDER BY orden ASC, created_at ASC, id ASC;
+
+selectAguinaldoPictureById:
+SELECT * FROM aguinaldo_pictures WHERE id = ?;
+
+selectUnsyncedAguinaldoPictures:
+SELECT * FROM aguinaldo_pictures WHERE sync_state != 'SYNCED';
+
+insertAguinaldoPicture:
+INSERT INTO aguinaldo_pictures (
+    id, aguinaldo_id, storage_path, mime_type, file_size_bytes, orden, activo, created_at, updated_at, local_file_path, sync_state
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    aguinaldo_id = excluded.aguinaldo_id,
+    storage_path = excluded.storage_path,
+    mime_type = excluded.mime_type,
+    file_size_bytes = excluded.file_size_bytes,
+    orden = excluded.orden,
+    activo = excluded.activo,
+    created_at = excluded.created_at,
+    updated_at = excluded.updated_at,
+    local_file_path = COALESCE(excluded.local_file_path, aguinaldo_pictures.local_file_path),
+    sync_state = excluded.sync_state;
+
+markAguinaldoPicturePendingDelete:
+UPDATE aguinaldo_pictures
+SET activo = 0,
+    updated_at = ?,
+    local_file_path = NULL,
+    sync_state = CASE WHEN sync_state = 'PENDING_INSERT' THEN 'SYNCED' ELSE 'PENDING_DELETE' END
+WHERE id = ?;
+
+softDeletePicturesByAguinaldoId:
+UPDATE aguinaldo_pictures
+SET activo = 0,
+    updated_at = ?,
+    local_file_path = NULL,
+    sync_state = CASE WHEN sync_state = 'PENDING_INSERT' THEN 'SYNCED' ELSE 'PENDING_DELETE' END
+WHERE aguinaldo_id = ? AND activo = 1;
+
+updateAguinaldoPictureSyncState:
+UPDATE aguinaldo_pictures SET sync_state = ? WHERE id = ?;
+
+updateAguinaldoPictureLocalPath:
+UPDATE aguinaldo_pictures SET local_file_path = ? WHERE id = ?;
+
+upsertSyncedAguinaldoPicture:
+INSERT INTO aguinaldo_pictures (
+    id, aguinaldo_id, storage_path, mime_type, file_size_bytes, orden, activo, created_at, updated_at, local_file_path, sync_state
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SYNCED')
+ON CONFLICT(id) DO UPDATE SET
+    aguinaldo_id = excluded.aguinaldo_id,
+    storage_path = excluded.storage_path,
+    mime_type = excluded.mime_type,
+    file_size_bytes = excluded.file_size_bytes,
+    orden = excluded.orden,
+    activo = excluded.activo,
+    created_at = excluded.created_at,
+    updated_at = excluded.updated_at,
+    local_file_path = CASE WHEN excluded.activo = 0 THEN NULL ELSE COALESCE(excluded.local_file_path, aguinaldo_pictures.local_file_path) END,
+    sync_state = 'SYNCED';
+
+deleteAllAguinaldoPictures:
+DELETE FROM aguinaldo_pictures;

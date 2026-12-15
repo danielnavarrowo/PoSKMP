@@ -32,6 +32,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -44,7 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.dnavarro.poskmp.data.AguinaldoPictureLoader
 import com.dnavarro.poskmp.domain.model.AguinaldoQuote
+import com.dnavarro.poskmp.domain.model.MAX_AGUINALDO_PICTURES
 import com.dnavarro.poskmp.theme.ShapeDefaults
 import com.dnavarro.poskmp.theme.googleFlexNumeric
 import com.dnavarro.poskmp.ui.venta.ReceiptDocumentPreview
@@ -101,11 +107,13 @@ fun AguinaldoQuoteDialog(
     onShare: (title: String) -> Unit,
     onSavePng: () -> Unit,
     onClearActionMessage: () -> Unit,
-    onAddToTicket: (name: String, unitPrice: Double, unitCost: Double, quantity: Int) -> Unit
+    onAddToTicket: (name: String, unitPrice: Double, unitCost: Double, quantity: Int) -> Unit,
+    pictureLoader: AguinaldoPictureLoader? = null
 ) {
     val target = uiState.quoteTarget ?: return
     val currentQuote = uiState.currentQuote
     val quoteTitle = stringResource(Res.string.aguinaldo_quote_title)
+    var viewerPictureIndex by remember { mutableStateOf<Int?>(null) }
     val tabs = listOf(
         AguinaldoQuoteTab.SUMMARY to stringResource(Res.string.aguinaldo_quote_summary_tab),
         AguinaldoQuoteTab.RECEIPT to stringResource(Res.string.aguinaldo_quote_receipt_tab)
@@ -207,6 +215,8 @@ fun AguinaldoQuoteDialog(
                                 uiState = uiState,
                                 currentQuote = currentQuote,
                                 isWide = isWide,
+                                pictureLoader = pictureLoader,
+                                onPictureClick = { viewerPictureIndex = it },
                                 onQuantityChange = onQuantityChange,
                                 onGenerateReceipt = { onSelectTab(AguinaldoQuoteTab.RECEIPT) },
                                 modifier = Modifier
@@ -267,6 +277,22 @@ fun AguinaldoQuoteDialog(
                 }
             }
         }
+    }
+
+    val activeViewerIndex = viewerPictureIndex
+    val pictureSources = remember(target.aguinaldo.pictures) {
+        target.aguinaldo.pictures
+            .take(MAX_AGUINALDO_PICTURES)
+            .map { it.toPictureSource() }
+    }
+    if (activeViewerIndex != null && pictureSources.isNotEmpty()) {
+        AguinaldoPictureViewerDialog(
+            pictures = pictureSources,
+            initialIndex = activeViewerIndex,
+            title = target.aguinaldo.name,
+            pictureLoader = pictureLoader,
+            onDismiss = { viewerPictureIndex = null }
+        )
     }
 }
 
@@ -344,12 +370,15 @@ private fun QuoteSummaryContent(
     uiState: AguinaldosUiState,
     currentQuote: AguinaldoQuote?,
     isWide: Boolean,
+    pictureLoader: AguinaldoPictureLoader?,
+    onPictureClick: (Int) -> Unit,
     onQuantityChange: (String) -> Unit,
     onGenerateReceipt: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val target = uiState.quoteTarget ?: return
     val hasUnavailableProducts = target.items.any { it.isProductMissing || it.product?.activo == 0L }
+    val attachedPictures = target.aguinaldo.pictures.take(MAX_AGUINALDO_PICTURES)
 
     if (isWide) {
         Row(
@@ -398,6 +427,16 @@ private fun QuoteSummaryContent(
                     onQuantityChange = onQuantityChange
                 )
 
+                if (attachedPictures.isNotEmpty()) {
+                    AguinaldoPictureStrip(
+                        pictures = attachedPictures,
+                        pictureLoader = pictureLoader,
+                        onPictureClick = onPictureClick,
+                        thumbnailSize = 48.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 if (currentQuote != null) {
                     QuoteTotalsSummaryCard(currentQuote = currentQuote)
 
@@ -426,6 +465,16 @@ private fun QuoteSummaryContent(
                 hasError = uiState.quoteError != null,
                 onQuantityChange = onQuantityChange
             )
+
+            if (attachedPictures.isNotEmpty()) {
+                AguinaldoPictureStrip(
+                    pictures = attachedPictures,
+                    pictureLoader = pictureLoader,
+                    onPictureClick = onPictureClick,
+                    thumbnailSize = 48.dp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             if (currentQuote != null) {
                 Text(

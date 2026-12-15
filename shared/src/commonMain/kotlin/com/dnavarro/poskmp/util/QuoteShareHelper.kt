@@ -2,12 +2,35 @@ package com.dnavarro.poskmp.util
 
 import com.dnavarro.poskmp.domain.model.ReceiptDocument
 
+data class SharedQuoteAttachment(
+    val bytes: ByteArray,
+    val mimeType: String,
+    val fileName: String
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other == null || this::class != other::class) return false
+        other as SharedQuoteAttachment
+        if (!bytes.contentEquals(other.bytes)) return false
+        if (mimeType != other.mimeType) return false
+        if (fileName != other.fileName) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = bytes.contentHashCode()
+        result = 31 * result + mimeType.hashCode()
+        result = 31 * result + fileName.hashCode()
+        return result
+    }
+}
+
 /**
  * Cross-platform helper for rendering, copying, saving, and sharing aguinaldo quote receipts.
  */
 expect object QuoteShareHelper {
     /**
-     * Shares a quote receipt using the platform share flow (image and plain-text summary).
+     * Shares a quote receipt using the platform share flow (image, optional attachments, and plain-text summary).
      *
      * @param onSuccess Invoked with a human-readable Spanish status message suitable for direct UI display.
      * @param onError Invoked with a human-readable Spanish error message if sharing fails.
@@ -16,6 +39,7 @@ expect object QuoteShareHelper {
         document: ReceiptDocument,
         plainTextSummary: String,
         title: String,
+        attachments: List<SharedQuoteAttachment> = emptyList(),
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit
     )

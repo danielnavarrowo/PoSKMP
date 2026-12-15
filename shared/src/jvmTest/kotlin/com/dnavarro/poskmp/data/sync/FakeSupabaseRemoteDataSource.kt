@@ -3,6 +3,7 @@ package com.dnavarro.poskmp.data.sync
 import com.dnavarro.poskmp.data.source.remote.SupabaseRemoteDataSource
 import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoDto
 import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoItemDto
+import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoPictureDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashMovementDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashierDto
 import com.dnavarro.poskmp.data.source.remote.dto.CustomerDto
@@ -28,6 +29,8 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
     val remoteSaleItems = LinkedHashMap<String, SaleItemDto>()
     val remoteAguinaldos = LinkedHashMap<String, AguinaldoDto>()
     val remoteAguinaldoItems = LinkedHashMap<String, AguinaldoItemDto>()
+    val remoteAguinaldoPictures = LinkedHashMap<String, AguinaldoPictureDto>()
+    val remoteAguinaldoPictureObjects = LinkedHashMap<String, Pair<ByteArray, String>>()
     var remoteStoreSettings: StoreSettingsDto? = null
     val remoteDeletedRecords = mutableListOf<DeletedRecordDto>()
     val remoteAuditLogs = mutableListOf<RemoteAuditLogDto>()
@@ -43,6 +46,11 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
     val pushedSaleItems = mutableListOf<SaleItemDto>()
     val pushedAguinaldos = mutableListOf<AguinaldoDto>()
     val pushedAguinaldoItems = mutableListOf<AguinaldoItemDto>()
+    val pushedAguinaldoPictures = mutableListOf<AguinaldoPictureDto>()
+    val uploadedAguinaldoPicturePaths = mutableListOf<String>()
+    val downloadedAguinaldoPicturePaths = mutableListOf<String>()
+    val deletedAguinaldoPicturePaths = mutableListOf<String>()
+    val pushOrderLog = mutableListOf<String>()
     val pushedStoreSettings = mutableListOf<StoreSettingsDto>()
     val pushedDeletedRecords = mutableListOf<DeletedRecordDto>()
 
@@ -68,6 +76,15 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
     var pullAguinaldosError: Throwable? = null
     var pushAguinaldoItemsError: Throwable? = null
     var pullAguinaldoItemsError: Throwable? = null
+    var pushAguinaldoPicturesError: Throwable? = null
+    var pullAguinaldoPicturesError: Throwable? = null
+    var uploadAguinaldoPictureObjectError: Throwable? = null
+    val uploadAguinaldoPictureObjectErrorByPath = LinkedHashMap<String, Throwable>()
+    var downloadAguinaldoPictureObjectError: Throwable? = null
+    val downloadAguinaldoPictureObjectErrorByPath = LinkedHashMap<String, Throwable>()
+    var deleteAguinaldoPictureObjectError: Throwable? = null
+    val deleteAguinaldoPictureObjectErrorByPath = LinkedHashMap<String, Throwable>()
+    var enforceAguinaldoPictureForeignKey: Boolean = false
     var pushStoreSettingsError: Throwable? = null
     var pullStoreSettingsError: Throwable? = null
     var deleteRemoteProductError: Throwable? = null
@@ -98,6 +115,11 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
     var pushAguinaldosCallCount = 0
     var pullAguinaldoItemsCallCount = 0
     var pushAguinaldoItemsCallCount = 0
+    var pullAguinaldoPicturesCallCount = 0
+    var pushAguinaldoPicturesCallCount = 0
+    var uploadAguinaldoPictureObjectCallCount = 0
+    var downloadAguinaldoPictureObjectCallCount = 0
+    var deleteAguinaldoPictureObjectCallCount = 0
     var pullStoreSettingsCallCount = 0
     var pushStoreSettingsCallCount = 0
     var pullDeletedRecordsCallCount = 0
@@ -125,6 +147,14 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
         pullAguinaldosError = null
         pushAguinaldoItemsError = null
         pullAguinaldoItemsError = null
+        pushAguinaldoPicturesError = null
+        pullAguinaldoPicturesError = null
+        uploadAguinaldoPictureObjectError = null
+        uploadAguinaldoPictureObjectErrorByPath.clear()
+        downloadAguinaldoPictureObjectError = null
+        downloadAguinaldoPictureObjectErrorByPath.clear()
+        deleteAguinaldoPictureObjectError = null
+        deleteAguinaldoPictureObjectErrorByPath.clear()
         pushStoreSettingsError = null
         pullStoreSettingsError = null
         deleteRemoteProductError = null
@@ -132,62 +162,6 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
         deleteRemoteCustomerPaymentError = null
         pushDeletedRecordsError = null
         pullDeletedRecordsError = null
-    }
-
-    fun clearAll() {
-        remoteProducts.clear()
-        remoteCustomers.clear()
-        remoteCustomerPayments.clear()
-        remoteCashiers.clear()
-        remoteShifts.clear()
-        remoteCashMovements.clear()
-        remoteSales.clear()
-        remoteSaleItems.clear()
-        remoteAguinaldos.clear()
-        remoteAguinaldoItems.clear()
-        remoteStoreSettings = null
-        remoteDeletedRecords.clear()
-        remoteAuditLogs.clear()
-
-        pushedProducts.clear()
-        pushedCustomers.clear()
-        pushedCustomerPayments.clear()
-        pushedCashiers.clear()
-        pushedShifts.clear()
-        pushedCashMovements.clear()
-        pushedSales.clear()
-        pushedSaleItems.clear()
-        pushedAguinaldos.clear()
-        pushedAguinaldoItems.clear()
-        pushedStoreSettings.clear()
-        pushedDeletedRecords.clear()
-
-        resetErrors()
-        testConnectionCallCount = 0
-        pullProductsCallCount = 0
-        pushProductsCallCount = 0
-        pullCustomersCallCount = 0
-        pushCustomersCallCount = 0
-        pullCustomerPaymentsCallCount = 0
-        pushCustomerPaymentsCallCount = 0
-        pullCashiersCallCount = 0
-        pushCashiersCallCount = 0
-        pullShiftsCallCount = 0
-        pushShiftsCallCount = 0
-        pullCashMovementsCallCount = 0
-        pushCashMovementsCallCount = 0
-        pullSalesCallCount = 0
-        pushSalesCallCount = 0
-        pullSaleItemsCallCount = 0
-        pushSaleItemsCallCount = 0
-        pullAguinaldosCallCount = 0
-        pushAguinaldosCallCount = 0
-        pullAguinaldoItemsCallCount = 0
-        pushAguinaldoItemsCallCount = 0
-        pullStoreSettingsCallCount = 0
-        pushStoreSettingsCallCount = 0
-        pullDeletedRecordsCallCount = 0
-        pushDeletedRecordsCallCount = 0
     }
 
     override suspend fun testConnection(url: String, key: String): Result<Boolean> {
@@ -389,9 +363,15 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
     override suspend fun pushAguinaldos(url: String, key: String, aguinaldos: List<AguinaldoDto>): Result<Unit> {
         pushAguinaldosCallCount++
         pushAguinaldosError?.let { return Result.failure(it) }
+        if (aguinaldos.isNotEmpty()) {
+            pushOrderLog.add("aguinaldos")
+        }
         pushedAguinaldos.addAll(aguinaldos)
         for (a in aguinaldos) {
-            remoteAguinaldos[a.id] = a
+            val existing = remoteAguinaldos[a.id]
+            if (existing == null || a.updatedAt > existing.updatedAt) {
+                remoteAguinaldos[a.id] = a
+            }
         }
         return Result.success(Unit)
     }
@@ -403,16 +383,22 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
             remoteAguinaldos.values.toList()
         } else {
             remoteAguinaldos.values.filter { it.updatedAt > sinceTimestamp }
-        }
+        }.sortedWith(compareBy({ it.updatedAt }, { it.id }))
         return Result.success(result)
     }
 
     override suspend fun pushAguinaldoItems(url: String, key: String, items: List<AguinaldoItemDto>): Result<Unit> {
         pushAguinaldoItemsCallCount++
         pushAguinaldoItemsError?.let { return Result.failure(it) }
+        if (items.isNotEmpty()) {
+            pushOrderLog.add("aguinaldo_items")
+        }
         pushedAguinaldoItems.addAll(items)
         for (item in items) {
-            remoteAguinaldoItems[item.id] = item
+            val existing = remoteAguinaldoItems[item.id]
+            if (existing == null || item.updatedAt > existing.updatedAt) {
+                remoteAguinaldoItems[item.id] = item
+            }
         }
         return Result.success(Unit)
     }
@@ -424,8 +410,100 @@ class FakeSupabaseRemoteDataSource : SupabaseRemoteDataSource {
             remoteAguinaldoItems.values.toList()
         } else {
             remoteAguinaldoItems.values.filter { it.updatedAt > sinceTimestamp }
-        }
+        }.sortedWith(compareBy({ it.updatedAt }, { it.id }))
         return Result.success(result)
+    }
+
+    override suspend fun pushAguinaldoPictures(
+        url: String,
+        key: String,
+        pictures: List<AguinaldoPictureDto>
+    ): Result<Unit> {
+        pushAguinaldoPicturesCallCount++
+        pushAguinaldoPicturesError?.let { return Result.failure(it) }
+        if (pictures.isNotEmpty()) {
+            pushOrderLog.add("aguinaldo_pictures")
+        }
+        for ((_, aguinaldoId) in pictures) {
+            if (enforceAguinaldoPictureForeignKey && !remoteAguinaldos.containsKey(aguinaldoId)) {
+                return Result.failure(
+                    IllegalStateException("FK violation (23503): missing aguinaldo_id=$aguinaldoId")
+                )
+            }
+        }
+        pushedAguinaldoPictures.addAll(pictures)
+        for (pic in pictures) {
+            val existing = remoteAguinaldoPictures[pic.id]
+            // Honor Supabase prevent_stale_data_overwrite() trigger semantics:
+            // UPDATE with NEW.updated_at <= OLD.updated_at is ignored (returns OLD).
+            if (existing == null || pic.updatedAt > existing.updatedAt) {
+                remoteAguinaldoPictures[pic.id] = pic
+            }
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun pullAguinaldoPictures(
+        url: String,
+        key: String,
+        sinceTimestamp: Long
+    ): Result<List<AguinaldoPictureDto>> {
+        pullAguinaldoPicturesCallCount++
+        pullAguinaldoPicturesError?.let { return Result.failure(it) }
+        val result = if (sinceTimestamp <= 0L) {
+            remoteAguinaldoPictures.values.toList()
+        } else {
+            remoteAguinaldoPictures.values.filter { it.updatedAt > sinceTimestamp }
+        }.sortedWith(compareBy({ it.updatedAt }, { it.id }))
+        return Result.success(result)
+    }
+
+    override suspend fun uploadAguinaldoPictureObject(
+        url: String,
+        key: String,
+        storagePath: String,
+        bytes: ByteArray,
+        mimeType: String
+    ): Result<Unit> {
+        uploadAguinaldoPictureObjectCallCount++
+        val cleanPath = storagePath.trim().trimStart('/')
+        uploadAguinaldoPictureObjectError?.let { return Result.failure(it) }
+        uploadAguinaldoPictureObjectErrorByPath[cleanPath]?.let { return Result.failure(it) }
+        if (url.isBlank() || key.isBlank() || cleanPath.isBlank()) {
+            return Result.failure(IllegalArgumentException("Parámetros inválidos para subir imagen"))
+        }
+        remoteAguinaldoPictureObjects[cleanPath] = bytes.copyOf() to mimeType
+        uploadedAguinaldoPicturePaths.add(cleanPath)
+        return Result.success(Unit)
+    }
+
+    override suspend fun downloadAguinaldoPictureObject(
+        url: String,
+        key: String,
+        storagePath: String
+    ): Result<ByteArray> {
+        downloadAguinaldoPictureObjectCallCount++
+        val cleanPath = storagePath.trim().trimStart('/')
+        downloadAguinaldoPictureObjectError?.let { return Result.failure(it) }
+        downloadAguinaldoPictureObjectErrorByPath[cleanPath]?.let { return Result.failure(it) }
+        downloadedAguinaldoPicturePaths.add(cleanPath)
+        val stored = remoteAguinaldoPictureObjects[cleanPath]
+            ?: return Result.failure(NoSuchElementException("Object not found: $cleanPath"))
+        return Result.success(stored.first.copyOf())
+    }
+
+    override suspend fun deleteAguinaldoPictureObject(
+        url: String,
+        key: String,
+        storagePath: String
+    ): Result<Unit> {
+        deleteAguinaldoPictureObjectCallCount++
+        val cleanPath = storagePath.trim().trimStart('/')
+        deleteAguinaldoPictureObjectError?.let { return Result.failure(it) }
+        deleteAguinaldoPictureObjectErrorByPath[cleanPath]?.let { return Result.failure(it) }
+        remoteAguinaldoPictureObjects.remove(cleanPath)
+        deletedAguinaldoPicturePaths.add(cleanPath)
+        return Result.success(Unit)
     }
 
     override suspend fun pushStoreSettings(url: String, key: String, settings: StoreSettingsDto): Result<Unit> {

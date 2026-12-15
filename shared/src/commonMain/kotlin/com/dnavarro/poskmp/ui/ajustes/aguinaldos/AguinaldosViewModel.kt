@@ -2,6 +2,7 @@ package com.dnavarro.poskmp.ui.ajustes.aguinaldos
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dnavarro.poskmp.data.AguinaldoPictureLoader
 import com.dnavarro.poskmp.data.ProductRepository
 import com.dnavarro.poskmp.data.SettingsRepository
 import com.dnavarro.poskmp.data.sync.SyncRepository
@@ -9,19 +10,26 @@ import com.dnavarro.poskmp.data.sync.SyncStateEnum
 import com.dnavarro.poskmp.db.Products
 import com.dnavarro.poskmp.domain.model.Aguinaldo
 import com.dnavarro.poskmp.domain.model.AguinaldoItem
+import com.dnavarro.poskmp.domain.model.AguinaldoPicture
 import com.dnavarro.poskmp.domain.model.AguinaldoPriceTier
 import com.dnavarro.poskmp.domain.model.ComputedAguinaldo
+import com.dnavarro.poskmp.domain.model.MAX_AGUINALDO_PICTURES
+import com.dnavarro.poskmp.domain.model.aguinaldoPictureExtensionForMimeType
 import com.dnavarro.poskmp.domain.pricing.AguinaldoCalculator
 import com.dnavarro.poskmp.domain.receipt.ReceiptFormatter
 import com.dnavarro.poskmp.domain.usecase.AguinaldoItemInput
+import com.dnavarro.poskmp.domain.usecase.AguinaldoPictureInput
 import com.dnavarro.poskmp.domain.usecase.DeleteAguinaldoUseCase
 import com.dnavarro.poskmp.domain.usecase.ObserveComputedAguinaldosUseCase
 import com.dnavarro.poskmp.domain.usecase.PrintReceiptUseCase
 import com.dnavarro.poskmp.domain.usecase.QuoteAguinaldoUseCase
 import com.dnavarro.poskmp.domain.usecase.SaveAguinaldoUseCase
 import com.dnavarro.poskmp.ui.venta.CatalogSearchRanker
+import com.dnavarro.poskmp.util.PickedPictureData
 import com.dnavarro.poskmp.util.QuoteShareHelper
+import com.dnavarro.poskmp.util.SharedQuoteAttachment
 import com.dnavarro.poskmp.util.currentTimeMillis
+import com.dnavarro.poskmp.util.generateUUID
 import com.dnavarro.poskmp.util.matchesSearch
 import com.dnavarro.poskmp.util.matchesSearchQuery
 import kotlinx.coroutines.CancellationException
@@ -33,6 +41,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -50,9 +59,10 @@ class AguinaldosViewModel(
     private val deleteAguinaldoUseCase: DeleteAguinaldoUseCase,
     private val quoteAguinaldoUseCase: QuoteAguinaldoUseCase,
     productRepository: ProductRepository,
-    settingsRepository: SettingsRepository,
+    private val settingsRepository: SettingsRepository,
     private val printReceiptUseCase: PrintReceiptUseCase,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val pictureLoader: AguinaldoPictureLoader? = null
 ) : ViewModel() {
 
     private data class DraftInternalState(
@@ -62,6 +72,9 @@ class AguinaldosViewModel(
         val name: String = "",
         val targetPriceText: String = "",
         val items: List<AguinaldoDraftItem> = emptyList(),
+        val pictures: List<AguinaldoDraftPicture> = emptyList(),
+        val removedPictureIds: Set<String> = emptySet(),
+        val pictureError: String? = null,
         val formError: AguinaldoFormError? = null,
         val isSaving: Boolean = false
     )
@@ -89,6 +102,7 @@ class AguinaldosViewModel(
     private val _quoteState = MutableStateFlow(QuoteInternalState())
     private val _listControlState = MutableStateFlow(ListControlState())
     private val _latestProductsById = MutableStateFlow<Map<String, Products>>(emptyMap())
+    private var isSharingQuote = false
 
     private val _debouncedSearchQuery = _searchQuery.debounce { query ->
         if (query.isEmpty()) 0L else 250L
@@ -337,6 +351,9 @@ class AguinaldosViewModel(
             draftTargetPriceText = draft.targetPriceText,
             isTargetPriceBelowSubtotal = isTargetBelowSubtotal,
             draftItems = draft.items,
+            draftPictures = draft.pictures,
+            removedPictureIds = draft.removedPictureIds,
+            pictureError = draft.pictureError,
             draftComputed = draftComputed,
             formError = draft.formError,
             isSaving = draft.isSaving,
@@ -399,19 +416,120 @@ class AguinaldosViewModel(
                 priceTier = ci.item.priceTier
             )
         }
+        val draftPictures = aguinaldo.pictures
+            .take(MAX_AGUINALDO_PICTURES)
+            .mapIndexed { index, pic ->
+                AguinaldoDraftPicture(
+                    draftKey = "existing-${pic.id}",
+                    existingId = pic.id,
+                    storagePath = pic.storagePath,
+                    mimeType = pic.mimeType,
+                    fileSizeBytes = pic.fileSizeBytes,
+                    localBytes = null,
+                    localFilePath = pic.localFilePath,
+                    sortOrder = index
+                )
+            }
         _draftState.value = DraftInternalState(
             isOpen = true,
             step = AguinaldoFormStep.SELECT_PRODUCTS,
             editingId = aguinaldo.id,
             name = aguinaldo.name,
             targetPriceText = targetText,
-            items = draftItems
+            items = draftItems,
+            pictures = draftPictures,
+            removedPictureIds = emptySet(),
+            pictureError = null
         )
     }
 
     fun dismissFormDialog() {
         _pickerSearchQuery.value = ""
         _draftState.value = DraftInternalState(isOpen = false)
+    }
+
+    fun onPicturesPicked(picked: List<PickedPictureData>) {
+        if (picked.isEmpty()) return
+        _draftState.update { current ->
+            val remainingSlots = (MAX_AGUINALDO_PICTURES - current.pictures.size).coerceAtLeast(0)
+            if (remainingSlots == 0) {
+                return@update current.copy(
+                    formError = AguinaldoFormError.PictureLimitExceeded(MAX_AGUINALDO_PICTURES)
+                )
+            }
+            val accepted = picked.take(remainingSlots)
+            val newDrafts = accepted.mapIndexed { idx, data ->
+                AguinaldoDraftPicture(
+                    draftKey = "new-${generateUUID()}",
+                    existingId = null,
+                    storagePath = null,
+                    mimeType = data.mimeType,
+                    fileSizeBytes = data.bytes.size.toLong(),
+                    localBytes = data.bytes,
+                    localFilePath = null,
+                    sortOrder = current.pictures.size + idx
+                )
+            }
+            val limitExceeded = picked.size > remainingSlots
+            current.copy(
+                pictures = current.pictures + newDrafts,
+                pictureError = null,
+                formError = if (limitExceeded) {
+                    AguinaldoFormError.PictureLimitExceeded(MAX_AGUINALDO_PICTURES)
+                } else if (current.formError is AguinaldoFormError.PictureLimitExceeded) {
+                    null
+                } else {
+                    current.formError
+                }
+            )
+        }
+    }
+
+    fun onPictureCaptured(captured: PickedPictureData) {
+        onPicturesPicked(listOf(captured))
+    }
+
+    fun onPictureSelectionError(message: String) {
+        val clean = message.trim()
+        if (clean.isEmpty()) return
+        _draftState.update { it.copy(pictureError = clean) }
+    }
+
+    fun removeDraftPicture(draftKey: String) {
+        _draftState.update { current ->
+            val target = current.pictures.find { it.draftKey == draftKey } ?: return@update current
+            val remaining = current.pictures
+                .filterNot { it.draftKey == draftKey }
+                .mapIndexed { index, pic -> pic.copy(sortOrder = index) }
+            val updatedRemoved = if (!target.existingId.isNullOrBlank()) {
+                current.removedPictureIds + target.existingId
+            } else {
+                current.removedPictureIds
+            }
+            current.copy(
+                pictures = remaining,
+                removedPictureIds = updatedRemoved,
+                pictureError = null,
+                formError = if (current.formError is AguinaldoFormError.PictureLimitExceeded) {
+                    null
+                } else {
+                    current.formError
+                }
+            )
+        }
+    }
+
+    fun clearPictureError() {
+        _draftState.update { current ->
+            current.copy(
+                pictureError = null,
+                formError = if (current.formError is AguinaldoFormError.PictureLimitExceeded) {
+                    null
+                } else {
+                    current.formError
+                }
+            )
+        }
     }
 
     fun onDraftNameChange(name: String) {
@@ -581,20 +699,41 @@ class AguinaldosViewModel(
             AguinaldoCalculator.round2(roundedTarget - productsSubtotal)
         }
 
-        _draftState.update { it.copy(isSaving = true, formError = null) }
+        if (draft.pictures.size > MAX_AGUINALDO_PICTURES) {
+            _draftState.update {
+                it.copy(formError = AguinaldoFormError.PictureLimitExceeded(MAX_AGUINALDO_PICTURES))
+            }
+            return
+        }
+
+        val pictureInputs = draft.pictures
+            .take(MAX_AGUINALDO_PICTURES)
+            .map { pic ->
+                AguinaldoPictureInput(
+                    id = pic.existingId,
+                    storagePath = pic.storagePath,
+                    mimeType = pic.mimeType,
+                    fileSizeBytes = pic.fileSizeBytes,
+                    localBytes = pic.localBytes,
+                    localFilePath = pic.localFilePath
+                )
+            }
+
+        _draftState.update { it.copy(isSaving = true, formError = null, pictureError = null) }
         viewModelScope.launch {
             val result = saveAguinaldoUseCase(
                 id = draft.editingId,
                 name = cleanName,
                 laborCost = laborCost,
-                items = itemInputs
+                items = itemInputs,
+                pictures = pictureInputs
             )
             result.onSuccess {
                 _pickerSearchQuery.value = ""
                 _draftState.value = DraftInternalState(isOpen = false)
                 _listControlState.update { it.copy(bannerMessage = AguinaldoBannerMessage.Saved) }
                 launch(Dispatchers.IO) {
-                    syncRepository.syncAll()
+                    triggerSyncIfConfigured()
                 }
             }.onFailure { error ->
                 _draftState.update {
@@ -623,6 +762,9 @@ class AguinaldosViewModel(
         viewModelScope.launch {
             val result = deleteAguinaldoUseCase(target.aguinaldo.id)
             result.onSuccess {
+                target.aguinaldo.pictures.forEach { pic ->
+                    pictureLoader?.evict(pic.storagePath)
+                }
                 _listControlState.update {
                     it.copy(
                         aguinaldoToDelete = null,
@@ -631,7 +773,7 @@ class AguinaldosViewModel(
                     )
                 }
                 launch(Dispatchers.IO) {
-                    syncRepository.syncAll()
+                    triggerSyncIfConfigured()
                 }
             }.onFailure { error ->
                 _listControlState.update {
@@ -725,25 +867,62 @@ class AguinaldosViewModel(
     }
 
     fun shareQuoteReceipt(title: String) {
+        if (isSharingQuote) return
         val state = uiState.value
         val document = state.receiptPreviewDocument ?: return
         val plainText = state.receiptPlainText ?: return
+        val pictures = state.quoteTarget?.aguinaldo?.pictures
+            ?.take(MAX_AGUINALDO_PICTURES)
+            .orEmpty()
 
-        QuoteShareHelper.shareQuoteReceipt(
-            document = document,
-            plainTextSummary = plainText,
-            title = title,
-            onSuccess = { message ->
+        isSharingQuote = true
+        viewModelScope.launch {
+            try {
+                val attachments = loadQuoteAttachments(pictures)
+                QuoteShareHelper.shareQuoteReceipt(
+                    document = document,
+                    plainTextSummary = plainText,
+                    title = title,
+                    attachments = attachments,
+                    onSuccess = { message ->
+                        _quoteState.update {
+                            it.copy(actionMessage = AguinaldoQuoteActionMessage.Shared(message))
+                        }
+                    },
+                    onError = { error ->
+                        _quoteState.update {
+                            it.copy(actionMessage = AguinaldoQuoteActionMessage.ShareError(error))
+                        }
+                    }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _quoteState.update {
-                    it.copy(actionMessage = AguinaldoQuoteActionMessage.Shared(message))
+                    it.copy(actionMessage = AguinaldoQuoteActionMessage.ShareError(e.message))
                 }
-            },
-            onError = { error ->
-                _quoteState.update {
-                    it.copy(actionMessage = AguinaldoQuoteActionMessage.ShareError(error))
-                }
+            } finally {
+                isSharingQuote = false
             }
-        )
+        }
+    }
+
+    internal suspend fun loadQuoteAttachments(pictures: List<AguinaldoPicture>): List<SharedQuoteAttachment> {
+        val loader = pictureLoader ?: return emptyList()
+        if (pictures.isEmpty()) return emptyList()
+        val attachments = mutableListOf<SharedQuoteAttachment>()
+        pictures.sortedBy { it.sortOrder }.forEachIndexed { index, pic ->
+            val bytes = loader.loadPictureBytes(pic)?.takeIf { it.isNotEmpty() } ?: return@forEachIndexed
+            val ext = aguinaldoPictureExtensionForMimeType(pic.mimeType) ?: "webp"
+            attachments.add(
+                SharedQuoteAttachment(
+                    bytes = bytes,
+                    mimeType = pic.mimeType,
+                    fileName = "foto_${index + 1}.$ext"
+                )
+            )
+        }
+        return attachments
     }
 
     fun saveQuotePng() {
@@ -766,6 +945,20 @@ class AguinaldosViewModel(
                 }
             }
         )
+    }
+
+    private suspend fun triggerSyncIfConfigured() {
+        try {
+            val url = settingsRepository.supabaseUrlFlow.first()
+            val key = settingsRepository.supabaseKeyFlow.first()
+            if (url.isNotBlank() && key.isNotBlank()) {
+                syncRepository.syncAll(force = true)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Local save/delete already succeeded; offline-safe
+        }
     }
 
     private fun buildQuotePngFileName(aguinaldoName: String, quantity: Int): String {

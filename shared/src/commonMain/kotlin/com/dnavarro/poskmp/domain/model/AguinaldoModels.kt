@@ -2,6 +2,35 @@ package com.dnavarro.poskmp.domain.model
 
 import com.dnavarro.poskmp.db.Products
 
+const val MAX_AGUINALDO_PICTURES = 5
+const val MAX_AGUINALDO_PICTURE_BYTES = 5L * 1024L * 1024L
+const val AGUINALDO_PICTURES_BUCKET = "aguinaldo-pictures"
+const val AGUINALDO_PICTURES_TABLE = "aguinaldo_pictures"
+
+val ALLOWED_AGUINALDO_PICTURE_MIME_TYPES = setOf(
+    "image/jpeg",
+    "image/png",
+    "image/webp"
+)
+
+fun aguinaldoPictureExtensionForMimeType(mimeType: String): String? {
+    return when (mimeType.trim().lowercase()) {
+        "image/jpeg" -> "jpg"
+        "image/png" -> "png"
+        "image/webp" -> "webp"
+        else -> null
+    }
+}
+
+fun aguinaldoPictureMimeTypeForExtension(extension: String): String? {
+    return when (extension.trim().lowercase().removePrefix(".")) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        else -> null
+    }
+}
+
 enum class AguinaldoPriceTier {
     REGULAR,
     WHOLESALE,
@@ -28,6 +57,19 @@ data class AguinaldoItem(
     val updatedAt: Long = 0L
 )
 
+data class AguinaldoPicture(
+    val id: String,
+    val aguinaldoId: String,
+    val storagePath: String,
+    val mimeType: String = "image/jpeg",
+    val fileSizeBytes: Long = 0L,
+    val sortOrder: Int = 0,
+    val isActive: Boolean = true,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val localFilePath: String? = null
+)
+
 data class Aguinaldo(
     val id: String,
     val name: String,
@@ -35,7 +77,8 @@ data class Aguinaldo(
     val isActive: Boolean = true,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
-    val items: List<AguinaldoItem> = emptyList()
+    val items: List<AguinaldoItem> = emptyList(),
+    val pictures: List<AguinaldoPicture> = emptyList()
 )
 
 data class ComputedAguinaldoItem(

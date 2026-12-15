@@ -159,6 +159,7 @@ actual class DatabaseBackupDriver actual constructor(private val driver: SqlDriv
                         "product_barcodes",
                         "aguinaldos",
                         "aguinaldo_items",
+                        "aguinaldo_pictures",
                         "deleted_sync_records"
                     )
 
@@ -230,6 +231,7 @@ actual class DatabaseBackupDriver actual constructor(private val driver: SqlDriv
                 "sale_items",
                 "aguinaldos",
                 "aguinaldo_items",
+                "aguinaldo_pictures",
                 "deleted_sync_records",
                 "cashiers",
                 "shifts",

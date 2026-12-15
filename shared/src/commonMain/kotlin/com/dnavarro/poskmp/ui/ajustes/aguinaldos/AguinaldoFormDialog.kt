@@ -2,6 +2,7 @@ package com.dnavarro.poskmp.ui.ajustes.aguinaldos
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,17 +81,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.dnavarro.poskmp.data.AguinaldoPictureLoader
 import com.dnavarro.poskmp.db.Products
 import com.dnavarro.poskmp.domain.model.AguinaldoPriceTier
 import com.dnavarro.poskmp.domain.model.ComputedAguinaldo
 import com.dnavarro.poskmp.domain.model.ComputedAguinaldoItem
+import com.dnavarro.poskmp.domain.model.MAX_AGUINALDO_PICTURES
 import com.dnavarro.poskmp.theme.ShapeDefaults
 import com.dnavarro.poskmp.theme.googleFlexNumeric
 import com.dnavarro.poskmp.ui.components.AppVerticalScrollbar
+import com.dnavarro.poskmp.util.PickedPictureData
 import com.dnavarro.poskmp.util.applySmartWordCapitalization
 import com.dnavarro.poskmp.util.connectedToggleButtonShapes
 import com.dnavarro.poskmp.util.formatPrice
 import com.dnavarro.poskmp.util.isAndroid
+import com.dnavarro.poskmp.util.isPictureCameraAvailable
+import com.dnavarro.poskmp.util.rememberPictureCameraLauncher
+import com.dnavarro.poskmp.util.rememberPicturePickerLauncher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import org.jetbrains.compose.resources.painterResource
@@ -104,6 +111,7 @@ import poskmp.shared.generated.resources.aguinaldo_error_invalid_pieces
 import poskmp.shared.generated.resources.aguinaldo_error_invalid_target_price
 import poskmp.shared.generated.resources.aguinaldo_error_name_required
 import poskmp.shared.generated.resources.aguinaldo_error_no_items
+import poskmp.shared.generated.resources.aguinaldo_error_picture_limit_fmt
 import poskmp.shared.generated.resources.aguinaldo_error_save_failed
 import poskmp.shared.generated.resources.aguinaldo_error_target_below_subtotal
 import poskmp.shared.generated.resources.aguinaldo_final_price_label
@@ -113,6 +121,11 @@ import poskmp.shared.generated.resources.aguinaldo_name_placeholder
 import poskmp.shared.generated.resources.aguinaldo_picker_empty
 import poskmp.shared.generated.resources.aguinaldo_picker_package_info_fmt
 import poskmp.shared.generated.resources.aguinaldo_picker_search_placeholder
+import poskmp.shared.generated.resources.aguinaldo_pictures_camera_button
+import poskmp.shared.generated.resources.aguinaldo_pictures_empty_hint
+import poskmp.shared.generated.resources.aguinaldo_pictures_pick_button
+import poskmp.shared.generated.resources.aguinaldo_pictures_preview_desc
+import poskmp.shared.generated.resources.aguinaldo_pictures_section_title_fmt
 import poskmp.shared.generated.resources.aguinaldo_pieces_in_aguinaldo_label
 import poskmp.shared.generated.resources.aguinaldo_product_missing_badge
 import poskmp.shared.generated.resources.aguinaldo_product_missing_label
@@ -140,6 +153,7 @@ import poskmp.shared.generated.resources.close_button
 import poskmp.shared.generated.resources.decrease_desc
 import poskmp.shared.generated.resources.increase_desc
 import poskmp.shared.generated.resources.next_button
+import poskmp.shared.generated.resources.photo_camera
 import poskmp.shared.generated.resources.remove
 import poskmp.shared.generated.resources.remove_desc
 import poskmp.shared.generated.resources.save_button
@@ -161,9 +175,28 @@ fun AguinaldoFormDialog(
     onItemPiecesChange: (productId: String, text: String) -> Unit,
     onItemTierChange: (productId: String, tier: AguinaldoPriceTier) -> Unit,
     onRemoveItem: (productId: String) -> Unit,
-    onSave: () -> Unit
+    onSave: () -> Unit,
+    pictureLoader: AguinaldoPictureLoader? = null,
+    onPicturesPicked: (List<PickedPictureData>) -> Unit = {},
+    onPictureCaptured: (PickedPictureData) -> Unit = {},
+    onPictureSelectionError: (String) -> Unit = {},
+    onRemovePicture: (draftKey: String) -> Unit = {},
+    onClearPictureError: () -> Unit = {}
 ) {
     val isEdit = uiState.editingAguinaldoId != null
+    val remainingPictureSlots = (MAX_AGUINALDO_PICTURES - uiState.draftPictures.size).coerceAtLeast(0)
+    val launchPicturePicker = rememberPicturePickerLauncher(
+        maxSelection = remainingPictureSlots,
+        onPicturesPicked = onPicturesPicked,
+        onError = onPictureSelectionError
+    )
+    val launchPictureCamera = rememberPictureCameraLauncher(
+        onPictureCaptured = onPictureCaptured,
+        onError = onPictureSelectionError
+    )
+    val showCameraButton = remember { isPictureCameraAvailable() } && launchPictureCamera != null
+    var previewPictureIndex by remember { mutableStateOf<Int?>(null) }
+
     val resolvedError = uiState.formError?.let { error ->
         when (error) {
             AguinaldoFormError.NameRequired -> stringResource(Res.string.aguinaldo_error_name_required)
@@ -172,6 +205,10 @@ fun AguinaldoFormDialog(
             AguinaldoFormError.InvalidLabor -> stringResource(Res.string.aguinaldo_error_invalid_labor)
             AguinaldoFormError.InvalidTargetPrice -> stringResource(Res.string.aguinaldo_error_invalid_target_price)
             AguinaldoFormError.TargetBelowSubtotal -> stringResource(Res.string.aguinaldo_error_target_below_subtotal)
+            is AguinaldoFormError.PictureLimitExceeded -> stringResource(
+                Res.string.aguinaldo_error_picture_limit_fmt,
+                error.maxPictures
+            )
             is AguinaldoFormError.Custom ->
                 error.rawMessage?.takeIf { it.isNotBlank() }
                     ?: stringResource(Res.string.aguinaldo_error_save_failed)
@@ -232,6 +269,13 @@ fun AguinaldoFormDialog(
                             SelectProductsStepContent(
                                 uiState = uiState,
                                 isWide = isWide,
+                                pictureLoader = pictureLoader,
+                                showCameraButton = showCameraButton,
+                                onPickPictures = launchPicturePicker,
+                                onTakePicture = { launchPictureCamera?.invoke() },
+                                onPreviewPicture = { index -> previewPictureIndex = index },
+                                onRemovePicture = onRemovePicture,
+                                onClearPictureError = onClearPictureError,
                                 onNameChange = onNameChange,
                                 onPickerSearchQueryChange = onPickerSearchQueryChange,
                                 onToggleProduct = onToggleProduct,
@@ -318,6 +362,22 @@ fun AguinaldoFormDialog(
             }
         }
     }
+
+    val activePreviewIndex = previewPictureIndex
+    val draftPictureSources = remember(uiState.draftPictures) {
+        uiState.draftPictures
+            .take(MAX_AGUINALDO_PICTURES)
+            .map { it.toPictureSource() }
+    }
+    if (activePreviewIndex != null && draftPictureSources.isNotEmpty()) {
+        AguinaldoPictureViewerDialog(
+            pictures = draftPictureSources,
+            initialIndex = activePreviewIndex,
+            title = uiState.draftName.trim().ifBlank { null },
+            pictureLoader = pictureLoader,
+            onDismiss = { previewPictureIndex = null }
+        )
+    }
 }
 
 @Composable
@@ -351,6 +411,13 @@ private fun FormErrorBanner(message: String) {
 private fun SelectProductsStepContent(
     uiState: AguinaldosUiState,
     isWide: Boolean,
+    pictureLoader: AguinaldoPictureLoader?,
+    showCameraButton: Boolean,
+    onPickPictures: () -> Unit,
+    onTakePicture: () -> Unit,
+    onPreviewPicture: (Int) -> Unit,
+    onRemovePicture: (draftKey: String) -> Unit,
+    onClearPictureError: () -> Unit,
     onNameChange: (String) -> Unit,
     onPickerSearchQueryChange: (String) -> Unit,
     onToggleProduct: (Products) -> Unit,
@@ -403,6 +470,20 @@ private fun SelectProductsStepContent(
             )
         }
 
+        DraftPicturesSection(
+            pictures = uiState.draftPictures,
+            pictureError = uiState.pictureError,
+            isSaving = uiState.isSaving,
+            isWide = isWide,
+            pictureLoader = pictureLoader,
+            showCameraButton = showCameraButton,
+            onPickPictures = onPickPictures,
+            onTakePicture = onTakePicture,
+            onPreviewPicture = onPreviewPicture,
+            onRemovePicture = onRemovePicture,
+            onClearPictureError = onClearPictureError
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -446,7 +527,7 @@ private fun SelectProductsStepContent(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .fillMaxWidth()
-                .heightIn(min = 200.dp, max = 460.dp)
+                .heightIn(min = 160.dp, max = 380.dp)
         ) {
             if (uiState.pickerProducts.isEmpty()) {
                 Box(
@@ -500,6 +581,226 @@ private fun SelectProductsStepContent(
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DraftPicturesSection(
+    pictures: List<AguinaldoDraftPicture>,
+    pictureError: String?,
+    isSaving: Boolean,
+    isWide: Boolean,
+    pictureLoader: AguinaldoPictureLoader?,
+    showCameraButton: Boolean,
+    onPickPictures: () -> Unit,
+    onTakePicture: () -> Unit,
+    onPreviewPicture: (Int) -> Unit,
+    onRemovePicture: (draftKey: String) -> Unit,
+    onClearPictureError: () -> Unit
+) {
+    val displayed = remember(pictures) { pictures.take(MAX_AGUINALDO_PICTURES) }
+    val canAddMore = displayed.size < MAX_AGUINALDO_PICTURES && !isSaving
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (isWide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(
+                            Res.string.aguinaldo_pictures_section_title_fmt,
+                            displayed.size,
+                            MAX_AGUINALDO_PICTURES
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = onPickPictures,
+                            enabled = canAddMore,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.add),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(Res.string.aguinaldo_pictures_pick_button),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        if (showCameraButton) {
+                            OutlinedButton(
+                                onClick = onTakePicture,
+                                enabled = canAddMore,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.photo_camera),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(Res.string.aguinaldo_pictures_camera_button),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(
+                            Res.string.aguinaldo_pictures_section_title_fmt,
+                            displayed.size,
+                            MAX_AGUINALDO_PICTURES
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onPickPictures,
+                            enabled = canAddMore,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.add),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(Res.string.aguinaldo_pictures_pick_button),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (showCameraButton) {
+                            OutlinedButton(
+                                onClick = onTakePicture,
+                                enabled = canAddMore,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.photo_camera),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(Res.string.aguinaldo_pictures_camera_button),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!pictureError.isNullOrBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.warning),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = pictureError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onClearPictureError,
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.close),
+                                contentDescription = stringResource(Res.string.close_button),
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (displayed.isEmpty()) {
+                Text(
+                    text = stringResource(
+                        Res.string.aguinaldo_pictures_empty_hint,
+                        MAX_AGUINALDO_PICTURES
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    displayed.forEachIndexed { index, draftPic ->
+                        AguinaldoPictureThumbnail(
+                            source = draftPic.toPictureSource(),
+                            pictureLoader = pictureLoader,
+                            size = 56.dp,
+                            contentDescription = stringResource(
+                                Res.string.aguinaldo_pictures_preview_desc,
+                                index + 1,
+                                displayed.size
+                            ),
+                            onClick = { onPreviewPicture(index) },
+                            onRemove = { onRemovePicture(draftPic.draftKey) },
+                            removeEnabled = !isSaving
+                        )
+                    }
+                }
             }
         }
     }

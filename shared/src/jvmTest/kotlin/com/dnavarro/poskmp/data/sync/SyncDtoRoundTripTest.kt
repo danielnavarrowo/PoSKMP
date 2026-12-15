@@ -1,5 +1,6 @@
 package com.dnavarro.poskmp.data.sync
 
+import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoPictureDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashMovementDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashierDto
 import com.dnavarro.poskmp.data.source.remote.dto.CustomerDto
@@ -322,6 +323,64 @@ class SyncDtoRoundTripTest {
 
         val deserialized = json.decodeFromString<DeletedRecordDto>(serialized)
         assertEquals(original, deserialized)
+    }
+
+    @Test
+    fun testAguinaldoPictureDto_roundTripAndExactSerialNames() {
+        val original = AguinaldoPictureDto(
+            id = "pic-uuid-1",
+            aguinaldoId = "agui-uuid-42",
+            storagePath = "agui-uuid-42/pic-uuid-1.webp",
+            mimeType = "image/webp",
+            fileSizeBytes = 245_760L,
+            sortOrder = 2,
+            isActive = true,
+            createdAt = 1710100000000L,
+            updatedAt = 1710100050000L
+        )
+
+        val serialized = json.encodeToString(original)
+
+        assertTrue(serialized.contains("\"id\":\"pic-uuid-1\""))
+        assertTrue(serialized.contains("\"aguinaldo_id\":\"agui-uuid-42\""), "Must serialize aguinaldo_id")
+        assertTrue(serialized.contains("\"storage_path\":\"agui-uuid-42/pic-uuid-1.webp\""), "Must serialize storage_path")
+        assertTrue(serialized.contains("\"mime_type\":\"image/webp\""), "Must serialize mime_type")
+        assertTrue(serialized.contains("\"file_size_bytes\":245760"), "Must serialize file_size_bytes")
+        assertTrue(serialized.contains("\"orden\":2"), "Must serialize orden")
+        assertTrue(serialized.contains("\"activo\":true"), "Must serialize activo")
+        assertTrue(serialized.contains("\"created_at\":1710100000000"), "Must serialize created_at")
+        assertTrue(serialized.contains("\"updated_at\":1710100050000"), "Must serialize updated_at")
+
+        val deserialized = json.decodeFromString<AguinaldoPictureDto>(serialized)
+        assertEquals(original, deserialized)
+
+        val softDeleted = original.copy(isActive = false, updatedAt = 1710100090000L)
+        val softDeletedJson = json.encodeToString(softDeleted)
+        assertTrue(softDeletedJson.contains("\"activo\":false"))
+        assertEquals(softDeleted, json.decodeFromString<AguinaldoPictureDto>(softDeletedJson))
+    }
+
+    @Test
+    fun testAguinaldoPictureDto_defaultsCheck() {
+        val minimalJson = """
+            {
+                "id": "pic-min-1",
+                "aguinaldo_id": "agui-1",
+                "storage_path": "agui-1/pic-min-1.jpg",
+                "updated_at": 1710200000000
+            }
+        """.trimIndent()
+
+        val parsed = json.decodeFromString<AguinaldoPictureDto>(minimalJson)
+        assertEquals("pic-min-1", parsed.id)
+        assertEquals("agui-1", parsed.aguinaldoId)
+        assertEquals("agui-1/pic-min-1.jpg", parsed.storagePath)
+        assertEquals("image/jpeg", parsed.mimeType)
+        assertEquals(0L, parsed.fileSizeBytes)
+        assertEquals(0, parsed.sortOrder)
+        assertTrue(parsed.isActive)
+        assertEquals(0L, parsed.createdAt)
+        assertEquals(1710200000000L, parsed.updatedAt)
     }
 
     @Test

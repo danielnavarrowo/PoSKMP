@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.Flow
 interface AguinaldoRepository {
     fun observeActiveAguinaldos(): Flow<List<Aguinaldo>>
     suspend fun getAguinaldoById(id: String): Aguinaldo?
-    suspend fun saveAguinaldo(aguinaldo: Aguinaldo): Aguinaldo
+    suspend fun saveAguinaldo(
+        aguinaldo: Aguinaldo,
+        pendingPictureBytes: Map<String, ByteArray> = emptyMap()
+    ): Aguinaldo
     suspend fun deleteAguinaldo(id: String)
 }

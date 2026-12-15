@@ -2,6 +2,7 @@ package com.dnavarro.poskmp.data.source.remote
 
 import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoDto
 import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoItemDto
+import com.dnavarro.poskmp.data.source.remote.dto.AguinaldoPictureDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashMovementDto
 import com.dnavarro.poskmp.data.source.remote.dto.CashierDto
 import com.dnavarro.poskmp.data.source.remote.dto.CustomerDto
@@ -13,10 +14,14 @@ import com.dnavarro.poskmp.data.source.remote.dto.SaleDto
 import com.dnavarro.poskmp.data.source.remote.dto.SaleItemDto
 import com.dnavarro.poskmp.data.source.remote.dto.ShiftDto
 import com.dnavarro.poskmp.data.source.remote.dto.StoreSettingsDto
+import com.dnavarro.poskmp.domain.model.AGUINALDO_PICTURES_BUCKET
+import com.dnavarro.poskmp.domain.model.AGUINALDO_PICTURES_TABLE
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -27,7 +32,10 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.appendPathSegments
+import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.contentType
+import io.ktor.http.takeFrom
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,6 +63,25 @@ interface SupabaseRemoteDataSource {
     suspend fun pullAguinaldos(url: String, key: String, sinceTimestamp: Long): Result<List<AguinaldoDto>>
     suspend fun pushAguinaldoItems(url: String, key: String, items: List<AguinaldoItemDto>): Result<Unit>
     suspend fun pullAguinaldoItems(url: String, key: String, sinceTimestamp: Long): Result<List<AguinaldoItemDto>>
+    suspend fun pushAguinaldoPictures(url: String, key: String, pictures: List<AguinaldoPictureDto>): Result<Unit>
+    suspend fun pullAguinaldoPictures(url: String, key: String, sinceTimestamp: Long): Result<List<AguinaldoPictureDto>>
+    suspend fun uploadAguinaldoPictureObject(
+        url: String,
+        key: String,
+        storagePath: String,
+        bytes: ByteArray,
+        mimeType: String
+    ): Result<Unit>
+    suspend fun downloadAguinaldoPictureObject(
+        url: String,
+        key: String,
+        storagePath: String
+    ): Result<ByteArray>
+    suspend fun deleteAguinaldoPictureObject(
+        url: String,
+        key: String,
+        storagePath: String
+    ): Result<Unit>
     suspend fun pushStoreSettings(url: String, key: String, settings: StoreSettingsDto): Result<Unit>
     suspend fun pullStoreSettings(url: String, key: String): Result<StoreSettingsDto?>
     suspend fun deleteRemoteProduct(url: String, key: String, id: String): Result<Unit>
@@ -70,8 +97,15 @@ class SupabaseRemoteDataSourceImpl(
 ) : SupabaseRemoteDataSource {
 
     companion object {
+        private const val STORAGE_REQUEST_TIMEOUT_MS = 60_000L
+
         fun createDefaultHttpClient(): HttpClient {
             return HttpClient(CIO) {
+                install(HttpTimeout) {
+                    connectTimeoutMillis = 15_000L
+                    socketTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
+                    requestTimeoutMillis = 30_000L
+                }
                 install(ContentNegotiation) {
                     json(Json {
                         prettyPrint = false
@@ -476,6 +510,170 @@ class SupabaseRemoteDataSourceImpl(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    override suspend fun pushAguinaldoPictures(
+        url: String,
+        key: String,
+        pictures: List<AguinaldoPictureDto>
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (pictures.isEmpty()) return@withContext Result.success(Unit)
+        try {
+            val cleanUrl = normalizeUrl(url)
+            pushInChunks(cleanUrl, key, AGUINALDO_PICTURES_TABLE, pictures)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun pullAguinaldoPictures(
+        url: String,
+        key: String,
+        sinceTimestamp: Long
+    ): Result<List<AguinaldoPictureDto>> = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = normalizeUrl(url)
+            val query = buildIncrementalOrderQuery("updated_at", sinceTimestamp)
+            val list: List<AguinaldoPictureDto> = fetchAllPaged(cleanUrl, key, AGUINALDO_PICTURES_TABLE, query)
+            Result.success(list)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun uploadAguinaldoPictureObject(
+        url: String,
+        key: String,
+        storagePath: String,
+        bytes: ByteArray,
+        mimeType: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = normalizeUrl(url)
+            val cleanKey = key.trim()
+            val cleanPath = storagePath.trim().trimStart('/')
+            if (cleanUrl.isBlank() || cleanKey.isBlank() || cleanPath.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Parámetros inválidos para subir imagen de aguinaldo"))
+            }
+            val parsedContentType = try {
+                ContentType.parse(mimeType)
+            } catch (_: Exception) {
+                ContentType.Image.JPEG
+            }
+            val segments = cleanPath.split('/').filter { it.isNotEmpty() }
+            if (segments.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Ruta de almacenamiento inválida"))
+            }
+            val response = httpClient.post {
+                url {
+                    takeFrom(cleanUrl)
+                    appendPathSegments(listOf("storage", "v1", "object", AGUINALDO_PICTURES_BUCKET) + segments)
+                }
+                header("apikey", cleanKey)
+                header("Authorization", "Bearer $cleanKey")
+                header("x-upsert", "true")
+                timeout {
+                    requestTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
+                    socketTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
+                }
+                setBody(ByteArrayContent(bytes, parsedContentType))
+            }
+            if (response.status.value in 200..299) {
+                Result.success(Unit)
+            } else {
+                val errorDetail = try { response.bodyAsText() } catch (_: Exception) { "" }
+                Result.failure(Exception("Error HTTP ${response.status.value} al subir imagen ($cleanPath): ${response.status.description} ($errorDetail)"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun downloadAguinaldoPictureObject(
+        url: String,
+        key: String,
+        storagePath: String
+    ): Result<ByteArray> = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = normalizeUrl(url)
+            val cleanKey = key.trim()
+            val cleanPath = storagePath.trim().trimStart('/')
+            if (cleanUrl.isBlank() || cleanKey.isBlank() || cleanPath.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Parámetros inválidos para descargar imagen de aguinaldo"))
+            }
+            val segments = cleanPath.split('/').filter { it.isNotEmpty() }
+            if (segments.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Ruta de almacenamiento inválida"))
+            }
+            val response = httpClient.get {
+                url {
+                    takeFrom(cleanUrl)
+                    appendPathSegments(listOf("storage", "v1", "object", AGUINALDO_PICTURES_BUCKET) + segments)
+                }
+                header("apikey", cleanKey)
+                header("Authorization", "Bearer $cleanKey")
+                timeout {
+                    requestTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
+                    socketTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
+                }
+            }
+            if (response.status.value in 200..299) {
+                Result.success(response.body<ByteArray>())
+            } else {
+                val errorDetail = try { response.bodyAsText() } catch (_: Exception) { "" }
+                Result.failure(Exception("Error HTTP ${response.status.value} al descargar imagen ($cleanPath): ${response.status.description} ($errorDetail)"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteAguinaldoPictureObject(
+        url: String,
+        key: String,
+        storagePath: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = normalizeUrl(url)
+            val cleanKey = key.trim()
+            val cleanPath = storagePath.trim().trimStart('/')
+            if (cleanUrl.isBlank() || cleanKey.isBlank() || cleanPath.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Parámetros inválidos para eliminar imagen de aguinaldo"))
+            }
+            val segments = cleanPath.split('/').filter { it.isNotEmpty() }
+            if (segments.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Ruta de almacenamiento inválida"))
+            }
+            val response = httpClient.delete {
+                url {
+                    takeFrom(cleanUrl)
+                    appendPathSegments(listOf("storage", "v1", "object", AGUINALDO_PICTURES_BUCKET) + segments)
+                }
+                header("apikey", cleanKey)
+                header("Authorization", "Bearer $cleanKey")
+                timeout {
+                    requestTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
+                    socketTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
+                }
+            }
+            if (response.status.value in 200..299 || response.status == HttpStatusCode.NotFound) {
+                return@withContext Result.success(Unit)
+            }
+            val errorDetail = try { response.bodyAsText() } catch (_: Exception) { "" }
+            if (response.status == HttpStatusCode.BadRequest && isStorageObjectNotFoundBody(errorDetail)) {
+                return@withContext Result.success(Unit)
+            }
+            Result.failure(Exception("Error HTTP ${response.status.value} al eliminar imagen ($cleanPath): ${response.status.description} ($errorDetail)"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun isStorageObjectNotFoundBody(body: String): Boolean {
+        return body.isNotBlank() && (body.contains("Object not found", ignoreCase = true) ||
+                body.contains("\"statusCode\":\"404\"") ||
+                body.contains("\"statusCode\": \"404\""))
     }
 
     override suspend fun pushStoreSettings(

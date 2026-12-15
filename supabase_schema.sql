@@ -236,6 +236,23 @@ CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_product_id ON public.aguinaldo_it
 CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_activo ON public.aguinaldo_items(activo);
 CREATE INDEX IF NOT EXISTS idx_aguinaldo_items_updated_at ON public.aguinaldo_items(updated_at);
 
+-- 9.3 TABLA: aguinaldo_pictures (Imágenes Adjuntas de Aguinaldos)
+CREATE TABLE IF NOT EXISTS public.aguinaldo_pictures (
+    id              TEXT PRIMARY KEY,
+    aguinaldo_id    TEXT NOT NULL REFERENCES public.aguinaldos(id) ON DELETE CASCADE,
+    storage_path    TEXT NOT NULL,
+    mime_type       TEXT NOT NULL DEFAULT 'image/jpeg',
+    file_size_bytes BIGINT NOT NULL DEFAULT 0,
+    orden           INTEGER NOT NULL DEFAULT 0,
+    activo          BOOLEAN NOT NULL DEFAULT true,
+    created_at      BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint,
+    updated_at      BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_pictures_aguinaldo_id ON public.aguinaldo_pictures(aguinaldo_id);
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_pictures_activo ON public.aguinaldo_pictures(activo);
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_pictures_updated_at ON public.aguinaldo_pictures(updated_at);
+
 -- 10. TABLA: deleted_records (Registro de Eliminaciones / Tombstones para Sincronización)
 CREATE TABLE IF NOT EXISTS public.deleted_records (
     id          TEXT PRIMARY KEY,
@@ -282,6 +299,8 @@ BEGIN
             v_summary := 'Venta eliminada: Folio #' || COALESCE(OLD.folio::text, OLD.id) || ' ($' || COALESCE(OLD.total::text, '0') || ')';
         ELSIF v_table_name = 'aguinaldos' THEN
             v_summary := 'Aguinaldo eliminado: ' || COALESCE(OLD.nombre, OLD.id);
+        ELSIF v_table_name = 'aguinaldo_pictures' THEN
+            v_summary := 'Imagen de aguinaldo eliminada: ' || COALESCE(OLD.storage_path, OLD.id);
         ELSE
             v_summary := 'Registro eliminado en ' || v_table_name;
         END IF;
@@ -303,6 +322,8 @@ BEGIN
             v_summary := 'Baja registrada: ' || NEW.entity_type || ' (' || NEW.id || ')';
         ELSIF v_table_name = 'aguinaldos' THEN
             v_summary := 'Aguinaldo creado: ' || NEW.nombre || ' (Mano de obra: $' || NEW.mano_obra || ')';
+        ELSIF v_table_name = 'aguinaldo_pictures' THEN
+            v_summary := 'Imagen de aguinaldo agregada: ' || NEW.storage_path;
         ELSE
             v_summary := 'Nuevo registro en ' || v_table_name;
         END IF;
@@ -322,6 +343,8 @@ BEGIN
             v_summary := 'Ajustes de tienda actualizados';
         ELSIF v_table_name = 'aguinaldos' THEN
             v_summary := 'Aguinaldo modificado: ' || NEW.nombre || ' (Activo: ' || CASE WHEN NEW.activo THEN 'Sí' ELSE 'No' END || ')';
+        ELSIF v_table_name = 'aguinaldo_pictures' THEN
+            v_summary := 'Imagen de aguinaldo modificada: ' || NEW.storage_path || ' (Activo: ' || CASE WHEN NEW.activo THEN 'Sí' ELSE 'No' END || ')';
         ELSE
             v_summary := 'Registro actualizado en ' || v_table_name;
         END IF;
@@ -368,6 +391,11 @@ FOR EACH ROW EXECUTE FUNCTION public.fn_log_remote_audit();
 DROP TRIGGER IF EXISTS trg_audit_aguinaldos ON public.aguinaldos;
 CREATE TRIGGER trg_audit_aguinaldos
 AFTER INSERT OR UPDATE OR DELETE ON public.aguinaldos
+FOR EACH ROW EXECUTE FUNCTION public.fn_log_remote_audit();
+
+DROP TRIGGER IF EXISTS trg_audit_aguinaldo_pictures ON public.aguinaldo_pictures;
+CREATE TRIGGER trg_audit_aguinaldo_pictures
+AFTER INSERT OR UPDATE OR DELETE ON public.aguinaldo_pictures
 FOR EACH ROW EXECUTE FUNCTION public.fn_log_remote_audit();
 
 -- =========================================================================
@@ -423,6 +451,11 @@ FOR EACH ROW EXECUTE FUNCTION public.prevent_stale_data_overwrite();
 DROP TRIGGER IF EXISTS trg_prevent_stale_aguinaldo_items ON public.aguinaldo_items;
 CREATE TRIGGER trg_prevent_stale_aguinaldo_items
 BEFORE UPDATE ON public.aguinaldo_items
+FOR EACH ROW EXECUTE FUNCTION public.prevent_stale_data_overwrite();
+
+DROP TRIGGER IF EXISTS trg_prevent_stale_aguinaldo_pictures ON public.aguinaldo_pictures;
+CREATE TRIGGER trg_prevent_stale_aguinaldo_pictures
+BEFORE UPDATE ON public.aguinaldo_pictures
 FOR EACH ROW EXECUTE FUNCTION public.prevent_stale_data_overwrite();
 
 -- =========================================================================
@@ -634,6 +667,68 @@ CREATE POLICY "aguinaldo_items_insert_anon" ON public.aguinaldo_items FOR INSERT
 
 DROP POLICY IF EXISTS "aguinaldo_items_update_anon" ON public.aguinaldo_items;
 CREATE POLICY "aguinaldo_items_update_anon" ON public.aguinaldo_items FOR UPDATE TO anon USING (true) WITH CHECK (true);
+
+-- N) aguinaldo_pictures (Imágenes Adjuntas de Aguinaldos - SELECT, INSERT, UPDATE para anon; service_role salta RLS)
+GRANT SELECT, INSERT, UPDATE ON TABLE public.aguinaldo_pictures TO anon, authenticated;
+GRANT ALL ON TABLE public.aguinaldo_pictures TO service_role;
+
+ALTER TABLE public.aguinaldo_pictures ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "aguinaldo_pictures_select_anon" ON public.aguinaldo_pictures;
+CREATE POLICY "aguinaldo_pictures_select_anon" ON public.aguinaldo_pictures FOR SELECT TO anon USING (true);
+
+DROP POLICY IF EXISTS "aguinaldo_pictures_insert_anon" ON public.aguinaldo_pictures;
+CREATE POLICY "aguinaldo_pictures_insert_anon" ON public.aguinaldo_pictures FOR INSERT TO anon WITH CHECK (true);
+
+DROP POLICY IF EXISTS "aguinaldo_pictures_update_anon" ON public.aguinaldo_pictures;
+CREATE POLICY "aguinaldo_pictures_update_anon" ON public.aguinaldo_pictures FOR UPDATE TO anon USING (true) WITH CHECK (true);
+
+-- =========================================================================
+-- 15. SUPABASE STORAGE: BUCKET Y POLÍTICAS RLS PARA IMÁGENES DE AGUINALDOS
+-- =========================================================================
+-- Bucket privado "aguinaldo-pictures" (máx. 5 MiB por archivo, MIME JPEG/PNG/WebP).
+-- Ruta de objetos: <aguinaldo_id>/<picture_id>.<ext>
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+    'aguinaldo-pictures',
+    'aguinaldo-pictures',
+    false,
+    5242880,
+    ARRAY['image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name,
+    public = EXCLUDED.public,
+    file_size_limit = EXCLUDED.file_size_limit,
+    allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+-- Políticas RLS sobre storage.objects (sin ejecutar ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY,
+-- ya que Supabase lo habilita por defecto y el rol postgres puede no ser propietario de storage.objects).
+DO $$
+BEGIN
+    DROP POLICY IF EXISTS "aguinaldo_pictures_storage_select_anon" ON storage.objects;
+    CREATE POLICY "aguinaldo_pictures_storage_select_anon"
+        ON storage.objects FOR SELECT TO anon
+        USING (bucket_id = 'aguinaldo-pictures');
+
+    DROP POLICY IF EXISTS "aguinaldo_pictures_storage_insert_anon" ON storage.objects;
+    CREATE POLICY "aguinaldo_pictures_storage_insert_anon"
+        ON storage.objects FOR INSERT TO anon
+        WITH CHECK (bucket_id = 'aguinaldo-pictures');
+
+    DROP POLICY IF EXISTS "aguinaldo_pictures_storage_update_anon" ON storage.objects;
+    CREATE POLICY "aguinaldo_pictures_storage_update_anon"
+        ON storage.objects FOR UPDATE TO anon
+        USING (bucket_id = 'aguinaldo-pictures')
+        WITH CHECK (bucket_id = 'aguinaldo-pictures');
+
+    DROP POLICY IF EXISTS "aguinaldo_pictures_storage_delete_anon" ON storage.objects;
+    CREATE POLICY "aguinaldo_pictures_storage_delete_anon"
+        ON storage.objects FOR DELETE TO anon
+        USING (bucket_id = 'aguinaldo-pictures');
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        RAISE NOTICE 'Sin privilegios suficientes sobre storage.objects (42501). Configura las políticas del bucket "aguinaldo-pictures" manualmente desde Supabase Dashboard -> Storage -> Policies (ver docs/SUPABASE_AGUINALDO_PICTURES_SETUP.md).';
+END $$;
 
 -- =========================================================================
 -- SCRIPT DE MIGRACIÓN PARA BASES DE DATOS SUPABASE EXISTENTES
@@ -848,6 +943,8 @@ BEGIN
             v_summary := 'Venta eliminada: Folio #' || COALESCE(OLD.folio::text, OLD.id) || ' ($' || COALESCE(OLD.total::text, '0') || ')';
         ELSIF v_table_name = 'aguinaldos' THEN
             v_summary := 'Aguinaldo eliminado: ' || COALESCE(OLD.nombre, OLD.id);
+        ELSIF v_table_name = 'aguinaldo_pictures' THEN
+            v_summary := 'Imagen de aguinaldo eliminada: ' || COALESCE(OLD.storage_path, OLD.id);
         ELSE
             v_summary := 'Registro eliminado en ' || v_table_name;
         END IF;
@@ -869,6 +966,8 @@ BEGIN
             v_summary := 'Baja registrada: ' || NEW.entity_type || ' (' || NEW.id || ')';
         ELSIF v_table_name = 'aguinaldos' THEN
             v_summary := 'Aguinaldo creado: ' || NEW.nombre || ' (Mano de obra: $' || NEW.mano_obra || ')';
+        ELSIF v_table_name = 'aguinaldo_pictures' THEN
+            v_summary := 'Imagen de aguinaldo agregada: ' || NEW.storage_path;
         ELSE
             v_summary := 'Nuevo registro en ' || v_table_name;
         END IF;
@@ -888,6 +987,8 @@ BEGIN
             v_summary := 'Ajustes de tienda actualizados';
         ELSIF v_table_name = 'aguinaldos' THEN
             v_summary := 'Aguinaldo modificado: ' || NEW.nombre || ' (Activo: ' || CASE WHEN NEW.activo THEN 'Sí' ELSE 'No' END || ')';
+        ELSIF v_table_name = 'aguinaldo_pictures' THEN
+            v_summary := 'Imagen de aguinaldo modificada: ' || NEW.storage_path || ' (Activo: ' || CASE WHEN NEW.activo THEN 'Sí' ELSE 'No' END || ')';
         ELSE
             v_summary := 'Registro actualizado en ' || v_table_name;
         END IF;
@@ -1151,4 +1252,81 @@ DROP POLICY IF EXISTS "aguinaldo_items_insert_anon" ON public.aguinaldo_items;
 CREATE POLICY "aguinaldo_items_insert_anon" ON public.aguinaldo_items FOR INSERT TO anon WITH CHECK (true);
 DROP POLICY IF EXISTS "aguinaldo_items_update_anon" ON public.aguinaldo_items;
 CREATE POLICY "aguinaldo_items_update_anon" ON public.aguinaldo_items FOR UPDATE TO anon USING (true) WITH CHECK (true);
+
+-- =========================================================================
+-- MIGRACIÓN IDEMPOTENTE: IMÁGENES DE AGUINALDOS (PoSKMP)
+-- =========================================================================
+CREATE TABLE IF NOT EXISTS public.aguinaldo_pictures (
+    id              TEXT PRIMARY KEY,
+    aguinaldo_id    TEXT NOT NULL REFERENCES public.aguinaldos(id) ON DELETE CASCADE,
+    storage_path    TEXT NOT NULL,
+    mime_type       TEXT NOT NULL DEFAULT 'image/jpeg',
+    file_size_bytes BIGINT NOT NULL DEFAULT 0,
+    orden           INTEGER NOT NULL DEFAULT 0,
+    activo          BOOLEAN NOT NULL DEFAULT true,
+    created_at      BIGINT NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint,
+    updated_at      BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_pictures_aguinaldo_id ON public.aguinaldo_pictures(aguinaldo_id);
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_pictures_activo ON public.aguinaldo_pictures(activo);
+CREATE INDEX IF NOT EXISTS idx_aguinaldo_pictures_updated_at ON public.aguinaldo_pictures(updated_at);
+
+DROP TRIGGER IF EXISTS trg_audit_aguinaldo_pictures ON public.aguinaldo_pictures;
+CREATE TRIGGER trg_audit_aguinaldo_pictures AFTER INSERT OR UPDATE OR DELETE ON public.aguinaldo_pictures FOR EACH ROW EXECUTE FUNCTION public.fn_log_remote_audit();
+
+DROP TRIGGER IF EXISTS trg_prevent_stale_aguinaldo_pictures ON public.aguinaldo_pictures;
+CREATE TRIGGER trg_prevent_stale_aguinaldo_pictures BEFORE UPDATE ON public.aguinaldo_pictures FOR EACH ROW EXECUTE FUNCTION public.prevent_stale_data_overwrite();
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.aguinaldo_pictures TO anon, authenticated;
+GRANT ALL ON TABLE public.aguinaldo_pictures TO service_role;
+
+ALTER TABLE public.aguinaldo_pictures ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "aguinaldo_pictures_select_anon" ON public.aguinaldo_pictures;
+CREATE POLICY "aguinaldo_pictures_select_anon" ON public.aguinaldo_pictures FOR SELECT TO anon USING (true);
+DROP POLICY IF EXISTS "aguinaldo_pictures_insert_anon" ON public.aguinaldo_pictures;
+CREATE POLICY "aguinaldo_pictures_insert_anon" ON public.aguinaldo_pictures FOR INSERT TO anon WITH CHECK (true);
+DROP POLICY IF EXISTS "aguinaldo_pictures_update_anon" ON public.aguinaldo_pictures;
+CREATE POLICY "aguinaldo_pictures_update_anon" ON public.aguinaldo_pictures FOR UPDATE TO anon USING (true) WITH CHECK (true);
+
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+    'aguinaldo-pictures',
+    'aguinaldo-pictures',
+    false,
+    5242880,
+    ARRAY['image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name,
+    public = EXCLUDED.public,
+    file_size_limit = EXCLUDED.file_size_limit,
+    allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+DO $$
+BEGIN
+    DROP POLICY IF EXISTS "aguinaldo_pictures_storage_select_anon" ON storage.objects;
+    CREATE POLICY "aguinaldo_pictures_storage_select_anon"
+        ON storage.objects FOR SELECT TO anon
+        USING (bucket_id = 'aguinaldo-pictures');
+
+    DROP POLICY IF EXISTS "aguinaldo_pictures_storage_insert_anon" ON storage.objects;
+    CREATE POLICY "aguinaldo_pictures_storage_insert_anon"
+        ON storage.objects FOR INSERT TO anon
+        WITH CHECK (bucket_id = 'aguinaldo-pictures');
+
+    DROP POLICY IF EXISTS "aguinaldo_pictures_storage_update_anon" ON storage.objects;
+    CREATE POLICY "aguinaldo_pictures_storage_update_anon"
+        ON storage.objects FOR UPDATE TO anon
+        USING (bucket_id = 'aguinaldo-pictures')
+        WITH CHECK (bucket_id = 'aguinaldo-pictures');
+
+    DROP POLICY IF EXISTS "aguinaldo_pictures_storage_delete_anon" ON storage.objects;
+    CREATE POLICY "aguinaldo_pictures_storage_delete_anon"
+        ON storage.objects FOR DELETE TO anon
+        USING (bucket_id = 'aguinaldo-pictures');
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        RAISE NOTICE 'Sin privilegios suficientes sobre storage.objects (42501). Configura las políticas del bucket "aguinaldo-pictures" manualmente desde Supabase Dashboard -> Storage -> Policies (ver docs/SUPABASE_AGUINALDO_PICTURES_SETUP.md).';
+END $$;
 */
