@@ -1,8 +1,8 @@
 [versions]
 #noinspection UnusedVersionCatalogEntry
-app-version = "1.4.0"
+app-version = "1.4.1"
 #noinspection UnusedVersionCatalogEntry
-app-versionCode = "56"
+app-versionCode = "57"
 agp = "9.5.3"
 android-compileSdk = "37"
 android-compileSdkMinor = "2"

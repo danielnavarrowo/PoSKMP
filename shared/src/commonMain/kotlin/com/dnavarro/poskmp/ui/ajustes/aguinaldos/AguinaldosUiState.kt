@@ -68,7 +68,9 @@ enum class AguinaldoQuoteTab {
 
 sealed interface AguinaldoBannerMessage {
     data object Saved : AguinaldoBannerMessage
+    data object Duplicated : AguinaldoBannerMessage
     data object Deleted : AguinaldoBannerMessage
+    data class DuplicateError(val rawMessage: String?) : AguinaldoBannerMessage
     data class DeleteError(val rawMessage: String?) : AguinaldoBannerMessage
 }
 
@@ -124,9 +126,10 @@ data class AguinaldosUiState(
     val pickerProducts: List<Products> = emptyList(),
     val addedProductIds: Set<String> = emptySet(),
 
-    // Delete Confirmation State
+    // Delete Confirmation & Duplication State
     val aguinaldoToDelete: ComputedAguinaldo? = null,
     val isDeleting: Boolean = false,
+    val duplicatingAguinaldoId: String? = null,
 
     // Quote & Receipt Preview State
     val quoteTarget: ComputedAguinaldo? = null,

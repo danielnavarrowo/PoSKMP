@@ -67,4 +67,24 @@ expect object QuoteShareHelper {
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit
     )
+
+    /**
+     * Shares a single encoded image using the platform share flow
+     * (Android share sheet; Desktop save dialog).
+     *
+     * @param bytes Raw encoded image bytes (e.g., WebP, PNG, JPEG).
+     * @param mimeType MIME type of the image (e.g., `image/webp`).
+     * @param defaultFileName Suggested file name (with or without extension).
+     * @param title Title for the platform share chooser or save dialog.
+     * @param onSuccess Invoked with a human-readable Spanish status message suitable for UI display.
+     * @param onError Invoked with a human-readable Spanish error message if sharing fails.
+     */
+    fun shareImage(
+        bytes: ByteArray,
+        mimeType: String,
+        defaultFileName: String,
+        title: String,
+        onSuccess: (String) -> Unit,
+        onError: (String) -> Unit
+    )
 }

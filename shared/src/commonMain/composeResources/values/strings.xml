@@ -1136,7 +1136,10 @@
     <string name="aguinaldo_error_invalid_target_price">Ingresa un precio objetivo válido.</string>
     <string name="aguinaldo_error_invalid_quantity">Ingresa una cantidad de aguinaldos mayor a 0.</string>
     <string name="aguinaldo_saved_message">Aguinaldo guardado correctamente.</string>
+    <string name="aguinaldo_duplicated_message">Aguinaldo duplicado correctamente.</string>
     <string name="aguinaldo_deleted_message">Aguinaldo eliminado.</string>
+    <string name="aguinaldo_duplicate_desc">Duplicar aguinaldo</string>
+    <string name="aguinaldo_copy_name_fmt">%1$s (Copia)</string>
     <string name="aguinaldo_quote_copied_message">Cotización copiada al portapapeles.</string>
     <string name="aguinaldo_quote_shared_message">Cotización lista para compartir.</string>
     <string name="aguinaldo_quote_saved_image_fmt">Imagen guardada: %1$s</string>
@@ -1152,6 +1155,8 @@
     <string name="aguinaldo_quote_missing_product_warning">Uno o más productos de este aguinaldo fueron eliminados o están inactivos.</string>
     <string name="aguinaldo_quote_deleted_warning">Este aguinaldo fue eliminado y ya no está disponible para agregar al ticket.</string>
     <string name="aguinaldo_error_save_failed">No se pudo guardar el aguinaldo.</string>
+    <string name="aguinaldo_error_duplicate_failed">No se pudo duplicar el aguinaldo.</string>
+    <string name="aguinaldo_error_duplicate_pictures">No se pudieron copiar las imágenes del aguinaldo. Verifica tu conexión e inténtalo de nuevo.</string>
     <string name="aguinaldo_error_delete_failed">No se pudo eliminar el aguinaldo.</string>
     <string name="aguinaldo_error_unknown">Error desconocido</string>
 

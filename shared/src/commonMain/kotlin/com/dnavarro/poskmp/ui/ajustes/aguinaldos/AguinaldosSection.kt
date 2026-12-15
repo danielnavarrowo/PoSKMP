@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -63,11 +64,16 @@ import org.koin.compose.koinInject
 import poskmp.shared.generated.resources.Res
 import poskmp.shared.generated.resources.aguinaldo_card_sale_price_fmt
 import poskmp.shared.generated.resources.aguinaldo_card_subtotal_fmt
+import poskmp.shared.generated.resources.aguinaldo_copy_name_fmt
 import poskmp.shared.generated.resources.aguinaldo_delete_confirm_fmt
 import poskmp.shared.generated.resources.aguinaldo_delete_title
 import poskmp.shared.generated.resources.aguinaldo_deleted_message
 import poskmp.shared.generated.resources.aguinaldo_deleting_button
+import poskmp.shared.generated.resources.aguinaldo_duplicate_desc
+import poskmp.shared.generated.resources.aguinaldo_duplicated_message
 import poskmp.shared.generated.resources.aguinaldo_error_delete_failed
+import poskmp.shared.generated.resources.aguinaldo_error_duplicate_failed
+import poskmp.shared.generated.resources.aguinaldo_error_duplicate_pictures
 import poskmp.shared.generated.resources.aguinaldo_items_count_fmt
 import poskmp.shared.generated.resources.aguinaldo_product_missing_badge
 import poskmp.shared.generated.resources.aguinaldo_product_missing_label
@@ -82,6 +88,7 @@ import poskmp.shared.generated.resources.card_giftcard
 import poskmp.shared.generated.resources.check
 import poskmp.shared.generated.resources.close
 import poskmp.shared.generated.resources.close_button
+import poskmp.shared.generated.resources.content_copy
 import poskmp.shared.generated.resources.delete
 import poskmp.shared.generated.resources.delete_button
 import poskmp.shared.generated.resources.delete_desc
@@ -104,6 +111,7 @@ fun AguinaldosSection(
     var viewerState by remember { mutableStateOf<Pair<ComputedAguinaldo, Int>?>(null) }
     val listState = rememberLazyListState()
     val missingProductLabel = stringResource(Res.string.aguinaldo_product_missing_label)
+    val duplicatePicturesError = stringResource(Res.string.aguinaldo_error_duplicate_pictures)
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -116,10 +124,15 @@ fun AguinaldosSection(
         // Focusable anchor so detail-pane navigation does not auto-focus the search field on Android
         Box(modifier = Modifier.size(0.dp).focusable())
         uiState.bannerMessage?.let { message ->
-            val isError = message is AguinaldoBannerMessage.DeleteError
+            val isError = message is AguinaldoBannerMessage.DeleteError ||
+                message is AguinaldoBannerMessage.DuplicateError
             val text = when (message) {
                 AguinaldoBannerMessage.Saved -> stringResource(Res.string.aguinaldo_saved_message)
+                AguinaldoBannerMessage.Duplicated -> stringResource(Res.string.aguinaldo_duplicated_message)
                 AguinaldoBannerMessage.Deleted -> stringResource(Res.string.aguinaldo_deleted_message)
+                is AguinaldoBannerMessage.DuplicateError ->
+                    message.rawMessage?.takeIf { it.isNotBlank() }
+                        ?: stringResource(Res.string.aguinaldo_error_duplicate_failed)
                 is AguinaldoBannerMessage.DeleteError ->
                     message.rawMessage?.takeIf { it.isNotBlank() }
                         ?: stringResource(Res.string.aguinaldo_error_delete_failed)
@@ -215,6 +228,10 @@ fun AguinaldosSection(
                             items = uiState.filteredAguinaldos,
                             key = { _, computed -> computed.aguinaldo.id }
                         ) { index, computed ->
+                            val copiedName = stringResource(
+                                Res.string.aguinaldo_copy_name_fmt,
+                                computed.aguinaldo.name
+                            )
                             AguinaldoListCard(
                                 computed = computed,
                                 pictureLoader = pictureLoader,
@@ -222,6 +239,8 @@ fun AguinaldosSection(
                                     index = index,
                                     totalCount = uiState.filteredAguinaldos.size
                                 ),
+                                isDuplicatingThis = uiState.duplicatingAguinaldoId == computed.aguinaldo.id,
+                                isDuplicateEnabled = uiState.duplicatingAguinaldoId == null,
                                 onPictureClick = { picIndex ->
                                     viewerState = computed to picIndex
                                 },
@@ -232,6 +251,13 @@ fun AguinaldosSection(
                                     )
                                 },
                                 onEditClick = { viewModel.openEditDialog(computed) },
+                                onDuplicateClick = {
+                                    viewModel.duplicateAguinaldo(
+                                        computed = computed,
+                                        copiedName = copiedName,
+                                        pictureLoadErrorMessage = duplicatePicturesError
+                                    )
+                                },
                                 onDeleteClick = { viewModel.requestDelete(computed) }
                             )
                         }
@@ -336,9 +362,12 @@ private fun AguinaldoListCard(
     computed: ComputedAguinaldo,
     pictureLoader: AguinaldoPictureLoader?,
     shape: Shape,
+    isDuplicatingThis: Boolean,
+    isDuplicateEnabled: Boolean,
     onPictureClick: (Int) -> Unit,
     onQuoteClick: () -> Unit,
     onEditClick: () -> Unit,
+    onDuplicateClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     val totalPieces = computed.items.sumOf { it.item.pieces }
@@ -454,12 +483,33 @@ private fun AguinaldoListCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onDeleteClick) {
-                    Icon(
-                        painter = painterResource(Res.drawable.delete),
-                        contentDescription = stringResource(Res.string.delete_desc),
-                        tint = MaterialTheme.colorScheme.error
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDeleteClick) {
+                        Icon(
+                            painter = painterResource(Res.drawable.delete),
+                            contentDescription = stringResource(Res.string.delete_desc),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    IconButton(
+                        onClick = onDuplicateClick,
+                        enabled = isDuplicateEnabled
+                    ) {
+                        if (isDuplicatingThis) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(Res.drawable.content_copy),
+                                contentDescription = stringResource(Res.string.aguinaldo_duplicate_desc),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -471,7 +521,7 @@ private fun AguinaldoListCard(
                                 painter = painterResource(Res.drawable.edit),
                                 contentDescription = stringResource(Res.string.delete_desc),
                             )
-                            Spacer(modifier = Modifier.width(3.dp))
+                            Spacer(modifier = Modifier.width(2.dp))
                             Text(
                                 text = stringResource(Res.string.edit_desc)
                             )
@@ -484,7 +534,7 @@ private fun AguinaldoListCard(
                                 painter = painterResource(Res.drawable.price),
                                 contentDescription = stringResource(Res.string.retail_price),
                             )
-                            Spacer(modifier = Modifier.width(3.dp))
+                            Spacer(modifier = Modifier.width(2.dp))
                             Text(
                                 text = stringResource(Res.string.aguinaldo_quote_action)
                             )

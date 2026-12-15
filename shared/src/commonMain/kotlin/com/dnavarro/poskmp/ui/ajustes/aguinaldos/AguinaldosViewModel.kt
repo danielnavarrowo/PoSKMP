@@ -93,7 +93,8 @@ class AguinaldosViewModel(
     private data class ListControlState(
         val bannerMessage: AguinaldoBannerMessage? = null,
         val aguinaldoToDelete: ComputedAguinaldo? = null,
-        val isDeleting: Boolean = false
+        val isDeleting: Boolean = false,
+        val duplicatingAguinaldoId: String? = null
     )
 
     private val _searchQuery = MutableStateFlow("")
@@ -362,6 +363,7 @@ class AguinaldosViewModel(
             addedProductIds = draft.items.map { it.productId }.toSet(),
             aguinaldoToDelete = control.aguinaldoToDelete,
             isDeleting = control.isDeleting,
+            duplicatingAguinaldoId = control.duplicatingAguinaldoId,
             quoteTarget = liveQuoteTarget,
             isQuoteTargetDeleted = isQuoteTargetDeleted,
             quoteQuantityText = quote.quantityText,
@@ -740,6 +742,102 @@ class AguinaldosViewModel(
                     it.copy(
                         isSaving = false,
                         formError = AguinaldoFormError.Custom(error.message)
+                    )
+                }
+            }
+        }
+    }
+
+    fun duplicateAguinaldo(
+        computed: ComputedAguinaldo,
+        copiedName: String = "${computed.aguinaldo.name.trim()} (Copia)",
+        pictureLoadErrorMessage: String = "No se pudieron copiar las imágenes del aguinaldo. Verifica tu conexión e inténtalo de nuevo."
+    ) {
+        if (_listControlState.value.duplicatingAguinaldoId != null) return
+
+        val aguinaldo = computed.aguinaldo
+        val targetName = copiedName.trim().ifBlank { "${aguinaldo.name.trim()} (Copia)" }
+        _listControlState.update {
+            it.copy(
+                duplicatingAguinaldoId = aguinaldo.id,
+                bannerMessage = null
+            )
+        }
+
+        viewModelScope.launch {
+            try {
+                val activeItems = aguinaldo.items
+                    .filter { it.isActive }
+                    .sortedBy { it.sortOrder }
+                val itemInputs = activeItems.map { item ->
+                    AguinaldoItemInput(
+                        id = null,
+                        productId = item.productId,
+                        pieces = item.pieces,
+                        priceTier = item.priceTier
+                    )
+                }
+
+                val activePictures = aguinaldo.pictures
+                    .filter { it.isActive }
+                    .sortedBy { it.sortOrder }
+                    .take(MAX_AGUINALDO_PICTURES)
+                val pictureInputs = mutableListOf<AguinaldoPictureInput>()
+                for (pic in activePictures) {
+                    val bytes = pictureLoader?.loadPictureBytes(pic)?.takeIf { it.isNotEmpty() }
+                    if (bytes == null) {
+                        _listControlState.update {
+                            it.copy(
+                                duplicatingAguinaldoId = null,
+                                bannerMessage = AguinaldoBannerMessage.DuplicateError(pictureLoadErrorMessage)
+                            )
+                        }
+                        return@launch
+                    }
+                    pictureInputs.add(
+                        AguinaldoPictureInput(
+                            id = null,
+                            storagePath = null,
+                            mimeType = pic.mimeType,
+                            fileSizeBytes = bytes.size.toLong(),
+                            localBytes = bytes,
+                            localFilePath = null
+                        )
+                    )
+                }
+
+                val result = saveAguinaldoUseCase(
+                    id = null,
+                    name = targetName,
+                    laborCost = aguinaldo.laborCost,
+                    items = itemInputs,
+                    pictures = pictureInputs
+                )
+                result.onSuccess {
+                    _listControlState.update {
+                        it.copy(
+                            duplicatingAguinaldoId = null,
+                            bannerMessage = AguinaldoBannerMessage.Duplicated
+                        )
+                    }
+                    launch(Dispatchers.IO) {
+                        triggerSyncIfConfigured()
+                    }
+                }.onFailure { error ->
+                    _listControlState.update {
+                        it.copy(
+                            duplicatingAguinaldoId = null,
+                            bannerMessage = AguinaldoBannerMessage.DuplicateError(error.message)
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _listControlState.update {
+                    it.copy(
+                        duplicatingAguinaldoId = null,
+                        bannerMessage = AguinaldoBannerMessage.DuplicateError(e.message)
                     )
                 }
             }

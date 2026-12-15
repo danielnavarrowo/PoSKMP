@@ -191,6 +191,56 @@ actual object QuoteShareHelper {
         }
     }
 
+    actual fun shareImage(
+        bytes: ByteArray,
+        mimeType: String,
+        defaultFileName: String,
+        title: String,
+        onSuccess: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (bytes.isEmpty()) {
+            onError("La imagen está vacía y no se puede compartir.")
+            return
+        }
+        if (GraphicsEnvironment.isHeadless()) {
+            onError("No se puede abrir el diálogo de guardado en entorno sin interfaz gráfica.")
+            return
+        }
+
+        val ext = aguinaldoPictureExtensionForMimeType(mimeType) ?: "webp"
+        val normalizedDefault = normalizeImageFileName(defaultFileName, ext)
+        val dialogTitle = title.trim().ifEmpty { "Compartir imagen" }
+
+        SwingUtilities.invokeLater {
+            try {
+                val dialog = FileDialog(null as Frame?, dialogTitle, FileDialog.SAVE).apply {
+                    file = normalizedDefault
+                    filenameFilter = FilenameFilter { _, name ->
+                        name.endsWith(".$ext", ignoreCase = true)
+                    }
+                    isVisible = true
+                }
+                val file = dialog.file
+                val directory = dialog.directory
+                if (file != null && directory != null) {
+                    val destFile = File(directory, normalizeImageFileName(file, ext))
+                    destFile.parentFile?.mkdirs()
+                    destFile.writeBytes(bytes)
+                    onSuccess("Imagen guardada en: ${destFile.absolutePath}")
+                }
+            } catch (e: Exception) {
+                onError("No se pudo guardar la imagen: ${e.message ?: "error desconocido"}")
+            }
+        }
+    }
+
+    private fun normalizeImageFileName(defaultFileName: String, extension: String): String {
+        val base = defaultFileName.trim().ifEmpty { "imagen_aguinaldo" }
+        val suffix = ".$extension"
+        return if (base.endsWith(suffix, ignoreCase = true)) base else "$base$suffix"
+    }
+
     private fun copyTextInternal(text: String): Result<Unit> = runCatching {
         if (GraphicsEnvironment.isHeadless()) {
             throw IllegalStateException("entorno sin interfaz gráfica")

@@ -1,12 +1,14 @@
 package com.dnavarro.poskmp.ui.ajustes.aguinaldos
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.dnavarro.poskmp.data.AguinaldoPictureLoader
 import com.dnavarro.poskmp.data.AguinaldoRepositoryImpl
 import com.dnavarro.poskmp.data.ProductRepositoryImpl
 import com.dnavarro.poskmp.data.source.local.FakeAguinaldoPictureFileStore
 import com.dnavarro.poskmp.data.source.local.SqlDelightAguinaldoLocalDataSource
 import com.dnavarro.poskmp.data.source.local.SqlDelightProductDataSource
 import com.dnavarro.poskmp.data.source.remote.dto.RemoteAuditLogDto
+import com.dnavarro.poskmp.data.sync.FakeSupabaseRemoteDataSource
 import com.dnavarro.poskmp.data.sync.SyncReport
 import com.dnavarro.poskmp.data.sync.SyncRepository
 import com.dnavarro.poskmp.data.sync.SyncStateEnum
@@ -14,6 +16,7 @@ import com.dnavarro.poskmp.data.sync.TestSettingsRepository
 import com.dnavarro.poskmp.db.AppDatabase
 import com.dnavarro.poskmp.db.DatabaseMigrator
 import com.dnavarro.poskmp.db.Products
+import com.dnavarro.poskmp.domain.model.AguinaldoPriceTier
 import com.dnavarro.poskmp.domain.model.MAX_AGUINALDO_PICTURES
 import com.dnavarro.poskmp.domain.model.ReceiptDocument
 import com.dnavarro.poskmp.domain.usecase.AguinaldoItemInput
@@ -39,6 +42,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -87,6 +91,7 @@ class AguinaldosViewModelPicturesTest {
     private lateinit var driver: JdbcSqliteDriver
     private lateinit var database: AppDatabase
     private lateinit var fileStore: FakeAguinaldoPictureFileStore
+    private lateinit var pictureLoader: AguinaldoPictureLoader
     private lateinit var aguinaldoRepository: AguinaldoRepositoryImpl
     private lateinit var productRepository: ProductRepositoryImpl
     private lateinit var settingsRepository: TestSettingsRepository
@@ -103,6 +108,7 @@ class AguinaldosViewModelPicturesTest {
         database = AppDatabase(driver)
 
         fileStore = FakeAguinaldoPictureFileStore()
+        val fakeRemote = FakeSupabaseRemoteDataSource()
         aguinaldoRepository = AguinaldoRepositoryImpl(
             SqlDelightAguinaldoLocalDataSource(database, fileStore)
         )
@@ -110,6 +116,12 @@ class AguinaldosViewModelPicturesTest {
         settingsRepository = TestSettingsRepository(
             initialSupabaseUrl = "https://test.supabase.co",
             initialSupabaseKey = "test-anon-key"
+        )
+        pictureLoader = AguinaldoPictureLoader(
+            database = database,
+            remoteDataSource = fakeRemote,
+            settingsRepository = settingsRepository,
+            pictureFileStore = fileStore
         )
         spySyncRepository = SpySyncRepository()
 
@@ -157,7 +169,8 @@ class AguinaldosViewModelPicturesTest {
             productRepository = productRepository,
             settingsRepository = settingsRepository,
             printReceiptUseCase = PrintReceiptUseCase(FakeReceiptPrinter()),
-            syncRepository = spySyncRepository
+            syncRepository = spySyncRepository,
+            pictureLoader = pictureLoader
         )
     }
 
@@ -380,6 +393,139 @@ class AguinaldosViewModelPicturesTest {
                 spySyncRepository.recordedCalls().isNotEmpty(),
                 "syncAll must not be called when Supabase URL/key are blank"
             )
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    @Test
+    fun duplicateAguinaldo_copiesLaborItemsTiersAndPicturesIndependently(): Unit = runBlocking {
+        val secondProductId = "prod-agui-2"
+        database.appDatabaseQueries.insertProduct(
+            id = secondProductId,
+            codigos = "[\"67890\"]",
+            nombre = "Mazapán",
+            precio = 12.0,
+            costo = 7.0,
+            categoria = "Dulces",
+            activo = 1L,
+            por_peso = 0L,
+            precio_mayoreo = 10.0,
+            es_favorito = 0L,
+            piezas = 1.0,
+            precio_delivery = 14.0,
+            created_at = 1000L,
+            updated_at = 1000L,
+            sync_state = "SYNCED"
+        )
+
+        val pic1Bytes = fakePickedPicture(1).bytes
+        val pic2Bytes = fakePickedPicture(2).bytes
+        val savedOriginal = saveUseCase(
+            name = "Aguinaldo Especial",
+            laborCost = 17.5,
+            items = listOf(
+                AguinaldoItemInput(
+                    productId = seededProduct.id,
+                    pieces = 2.0,
+                    priceTier = AguinaldoPriceTier.WHOLESALE
+                ),
+                AguinaldoItemInput(
+                    productId = secondProductId,
+                    pieces = 3.5,
+                    priceTier = AguinaldoPriceTier.DELIVERY
+                )
+            ),
+            pictures = listOf(
+                AguinaldoPictureInput(
+                    mimeType = "image/png",
+                    localBytes = pic1Bytes
+                ),
+                AguinaldoPictureInput(
+                    mimeType = "image/jpeg",
+                    localBytes = pic2Bytes
+                )
+            )
+        ).getOrThrow()
+
+        val collector = launch { viewModel.uiState.collect {} }
+        try {
+            val loadedState = awaitState { !it.isLoading && it.aguinaldos.size == 1 }
+            val originalComputed = loadedState.aguinaldos.first()
+
+            viewModel.duplicateAguinaldo(originalComputed)
+
+            val afterDuplicate = awaitState {
+                it.duplicatingAguinaldoId == null &&
+                    it.bannerMessage is AguinaldoBannerMessage.Duplicated &&
+                    it.aguinaldos.size == 2 &&
+                    it.aguinaldos.any { entry ->
+                        entry.aguinaldo.id != savedOriginal.id &&
+                            entry.aguinaldo.items.size == 2 &&
+                            entry.aguinaldo.pictures.size == 2
+                    }
+            }
+
+            val copyComputed = afterDuplicate.aguinaldos.first { it.aguinaldo.id != savedOriginal.id }
+            val copy = copyComputed.aguinaldo
+
+            assertNotEquals(savedOriginal.id, copy.id)
+            assertEquals("Aguinaldo Especial (Copia)", copy.name)
+            assertEquals(savedOriginal.laborCost, copy.laborCost)
+            assertEquals(originalComputed.finalSalePrice, copyComputed.finalSalePrice)
+            assertEquals(originalComputed.productsSubtotal, copyComputed.productsSubtotal)
+            assertEquals(savedOriginal.items.size, copy.items.size)
+
+            savedOriginal.items.zip(copy.items).forEach { (origItem, copyItem) ->
+                assertNotEquals(origItem.id, copyItem.id)
+                assertEquals(copy.id, copyItem.aguinaldoId)
+                assertEquals(origItem.productId, copyItem.productId)
+                assertEquals(origItem.pieces, copyItem.pieces)
+                assertEquals(origItem.priceTier, copyItem.priceTier)
+                assertEquals(origItem.sortOrder, copyItem.sortOrder)
+            }
+
+            assertEquals(2, copy.pictures.size)
+            savedOriginal.pictures.zip(copy.pictures).forEach { (origPic, copyPic) ->
+                assertNotEquals(origPic.id, copyPic.id)
+                assertNotEquals(origPic.storagePath, copyPic.storagePath)
+                assertEquals(copy.id, copyPic.aguinaldoId)
+                assertEquals(origPic.mimeType, copyPic.mimeType)
+                assertEquals(origPic.fileSizeBytes, copyPic.fileSizeBytes)
+                assertEquals(origPic.sortOrder, copyPic.sortOrder)
+                assertTrue(
+                    fileStore.readPicture(origPic.storagePath)!!
+                        .contentEquals(fileStore.readPicture(copyPic.storagePath)!!)
+                )
+            }
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    @Test
+    fun duplicateAguinaldo_reportsErrorAndDoesNotCreatePartialCopyWhenPicturesCannotLoad(): Unit = runBlocking {
+        val pic1Bytes = fakePickedPicture(1).bytes
+        val savedOriginal = saveUseCase(
+            name = "Aguinaldo Con Foto Perdida",
+            laborCost = 5.0,
+            items = listOf(AguinaldoItemInput(productId = seededProduct.id, pieces = 1.0)),
+            pictures = listOf(AguinaldoPictureInput(mimeType = "image/png", localBytes = pic1Bytes))
+        ).getOrThrow()
+
+        // Remove picture file so loader returns null (offline + not cached)
+        fileStore.deletePicture(savedOriginal.pictures.first().storagePath)
+
+        val collector = launch { viewModel.uiState.collect {} }
+        try {
+            val loadedState = awaitState { !it.isLoading && it.aguinaldos.size == 1 }
+            viewModel.duplicateAguinaldo(loadedState.aguinaldos.first())
+
+            val errorState = awaitState {
+                it.duplicatingAguinaldoId == null && it.bannerMessage is AguinaldoBannerMessage.DuplicateError
+            }
+            assertEquals(1, errorState.aguinaldos.size)
+            assertIs<AguinaldoBannerMessage.DuplicateError>(errorState.bannerMessage)
         } finally {
             collector.cancel()
         }

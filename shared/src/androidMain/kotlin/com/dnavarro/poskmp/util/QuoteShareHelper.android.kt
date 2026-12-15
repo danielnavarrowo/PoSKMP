@@ -67,19 +67,7 @@ actual object QuoteShareHelper {
                 bitmap = renderReceiptBitmap(context, document)
                 val quotesDir = File(context.cacheDir, QUOTES_CACHE_DIR).apply { mkdirs() }
                 val now = System.currentTimeMillis()
-                val existingQuotes = quotesDir.listFiles { file ->
-                    file.isFile && file.name.startsWith("cotizacion_")
-                }?.sortedByDescending { it.lastModified() }.orEmpty()
-                existingQuotes.forEachIndexed { index, candidate ->
-                    val isTooOld = (now - candidate.lastModified()) > QUOTE_CACHE_TTL_MS
-                    val exceedsCap = index >= MAX_CACHED_QUOTE_FILES
-                    if (isTooOld || exceedsCap) {
-                        try {
-                            candidate.delete()
-                        } catch (_: Exception) {
-                        }
-                    }
-                }
+                pruneQuotesCache(quotesDir, now)
 
                 val seq = shareFileSequence.incrementAndGet()
                 val pngFile = File(
@@ -239,6 +227,86 @@ actual object QuoteShareHelper {
                 }
             } finally {
                 bitmap?.recycle()
+            }
+        }
+    }
+
+    actual fun shareImage(
+        bytes: ByteArray,
+        mimeType: String,
+        defaultFileName: String,
+        title: String,
+        onSuccess: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val context = DatabaseDriverFactory.appContext
+        if (context == null) {
+            onError("Contexto de Android no inicializado.")
+            return
+        }
+        if (bytes.isEmpty()) {
+            onError("La imagen está vacía y no se puede compartir.")
+            return
+        }
+
+        shareScope.launch {
+            try {
+                val quotesDir = File(context.cacheDir, QUOTES_CACHE_DIR).apply { mkdirs() }
+                val now = System.currentTimeMillis()
+                pruneQuotesCache(quotesDir, now)
+
+                val ext = aguinaldoPictureExtensionForMimeType(mimeType) ?: "webp"
+                val resolvedMime = mimeType.trim().ifEmpty { "image/$ext" }
+                val seq = shareFileSequence.incrementAndGet()
+                val sanitizedBase = defaultFileName
+                    .substringBeforeLast('.')
+                    .trim()
+                    .replace(Regex("[^a-zA-Z0-9._-]+"), "_")
+                    .trim('_')
+                    .ifEmpty { "aguinaldo" }
+                val imageFile = File(quotesDir, "imagen_${sanitizedBase}_${now}_${seq}.$ext")
+                FileOutputStream(imageFile).use { output ->
+                    output.write(bytes)
+                    output.flush()
+                }
+
+                val authority = "${context.packageName}.fileprovider"
+                val imageUri = FileProvider.getUriForFile(context, authority, imageFile)
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = resolvedMime
+                    putExtra(Intent.EXTRA_STREAM, imageUri)
+                    putExtra(Intent.EXTRA_SUBJECT, title)
+                    clipData = ClipData.newRawUri("", imageUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(shareIntent, title).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+
+                withContext(Dispatchers.Main) {
+                    context.startActivity(chooser)
+                    onSuccess("Imagen lista para compartir.")
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onError("No se pudo compartir la imagen: ${e.message ?: "error desconocido"}")
+                }
+            }
+        }
+    }
+
+    private fun pruneQuotesCache(quotesDir: File, now: Long) {
+        val existingFiles = quotesDir.listFiles { file ->
+            file.isFile && (file.name.startsWith("cotizacion_") || file.name.startsWith("imagen_"))
+        }?.sortedByDescending { it.lastModified() }.orEmpty()
+        existingFiles.forEachIndexed { index, candidate ->
+            val isTooOld = (now - candidate.lastModified()) > QUOTE_CACHE_TTL_MS
+            val exceedsCap = index >= MAX_CACHED_QUOTE_FILES
+            if (isTooOld || exceedsCap) {
+                try {
+                    candidate.delete()
+                } catch (_: Exception) {
+                }
             }
         }
     }
