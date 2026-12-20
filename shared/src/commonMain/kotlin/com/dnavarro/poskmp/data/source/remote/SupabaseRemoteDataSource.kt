@@ -266,10 +266,20 @@ class SupabaseRemoteDataSourceImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: RestException) {
-            val rawBody = runCatching { e.response.bodyAsText() }.getOrDefault("")
+            val rawBody = readResponseBodySafely(e)
             Result.failure(formatRestException(e, rawBody, contextMessage))
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private suspend fun readResponseBodySafely(e: RestException): String {
+        return try {
+            e.response.bodyAsText()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            ""
         }
     }
 
@@ -388,7 +398,7 @@ class SupabaseRemoteDataSourceImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: RestException) {
-            val rawBody = runCatching { e.response.bodyAsText() }.getOrDefault("")
+            val rawBody = readResponseBodySafely(e)
             Result.failure(formatRestException(e, rawBody, "Error de conexión"))
         } catch (e: Exception) {
             Result.failure(e)
@@ -664,7 +674,7 @@ class SupabaseRemoteDataSourceImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (e: RestException) {
-            val rawBody = runCatching { e.response.bodyAsText() }.getOrDefault("")
+            val rawBody = readResponseBodySafely(e)
             if (isStorageObjectNotFound(e, rawBody)) {
                 Result.success(Unit)
             } else {

@@ -48,14 +48,17 @@ actual fun AppHorizontalScrollbar(
             totalWidthPx
         )
         val maxThumbOffset = totalWidthPx - thumbWidthPx
-        val scrollFraction = (state.value.toFloat() / state.maxValue.toFloat()).coerceIn(0f, 1f)
-        val thumbOffsetPx = scrollFraction * maxThumbOffset
 
         Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(with(density) { thumbWidthPx.toDp() })
-                .graphicsLayer { translationX = thumbOffsetPx }
+                .graphicsLayer {
+                    val scrollFraction = if (state.maxValue > 0) {
+                        (state.value.toFloat() / state.maxValue.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    translationX = scrollFraction * maxThumbOffset
+                }
                 .background(thumbColor, RoundedCornerShape(4.dp))
                 .pointerInput(state, totalWidthPx, thumbWidthPx, maxThumbOffset) {
                     detectHorizontalDragGestures { change, dragAmount ->

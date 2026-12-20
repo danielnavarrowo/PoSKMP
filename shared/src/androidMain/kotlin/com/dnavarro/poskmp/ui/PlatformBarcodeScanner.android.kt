@@ -165,7 +165,7 @@ actual fun PlatformBarcodeScanner(
         )
     ) {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxSize()
         ) {
             if (cameraPermissionState.status.isGranted) {

@@ -3,6 +3,7 @@ package com.dnavarro.poskmp.util
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -18,6 +19,8 @@ fun LazyListState.resetScroll(scope: CoroutineScope) {
     scope.launch {
         try {
             scrollToItem(0)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
         }
     }
@@ -35,6 +38,8 @@ fun LazyGridState.resetScroll(scope: CoroutineScope) {
     scope.launch {
         try {
             scrollToItem(0)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
         }
     }

@@ -524,22 +524,26 @@ private suspend fun parseXlsxContent(content: ByteArray): List<Products> {
     var sheetXmlBytes: ByteArray? = null
 
     try {
-        ZipInputStream(ByteArrayInputStream(content)).use { zip ->
-            var entry = zip.nextEntry
-            while (entry != null) {
-                if (entry.name == "xl/sharedStrings.xml") {
-                    val entryBytes = zip.readBytes()
-                    val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(ByteArrayInputStream(entryBytes))
-                    val tList = doc.getElementsByTagName("t")
-                    for (i in 0 until tList.length) {
-                        sharedStrings.add(tList.item(i).textContent)
+        withContext(Dispatchers.IO) {
+            ZipInputStream(ByteArrayInputStream(content)).use { zip ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    if (entry.name == "xl/sharedStrings.xml") {
+                        val entryBytes = zip.readBytes()
+                        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(ByteArrayInputStream(entryBytes))
+                        val tList = doc.getElementsByTagName("t")
+                        for (i in 0 until tList.length) {
+                            sharedStrings.add(tList.item(i).textContent)
+                        }
+                    } else if (entry.name == "xl/worksheets/sheet1.xml") {
+                        sheetXmlBytes = zip.readBytes()
                     }
-                } else if (entry.name == "xl/worksheets/sheet1.xml") {
-                    sheetXmlBytes = zip.readBytes()
+                    entry = zip.nextEntry
                 }
-                entry = zip.nextEntry
             }
         }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         val err = getString(Res.string.excel_read_error, e.message ?: "")
         throw Exception(err)

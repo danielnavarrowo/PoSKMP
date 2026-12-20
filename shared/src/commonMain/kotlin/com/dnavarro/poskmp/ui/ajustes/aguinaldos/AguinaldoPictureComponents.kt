@@ -63,6 +63,7 @@ import com.dnavarro.poskmp.theme.ShapeDefaults
 import com.dnavarro.poskmp.util.QuoteShareHelper
 import com.dnavarro.poskmp.util.decodePictureBitmap
 import com.dnavarro.poskmp.util.isAndroid
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -178,6 +179,8 @@ private fun rememberLoadedPictureState(
                 } else {
                     try {
                         pictureLoader.loadPictureBytes(source.picture)
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                         null
                     }

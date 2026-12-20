@@ -1,5 +1,6 @@
 package com.dnavarro.poskmp.util
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import poskmp.shared.generated.resources.Res
@@ -23,6 +24,8 @@ object SoundManager {
             try {
                 val bytes = getOrLoadBytes(type)
                 preloadSoundAlert(type, bytes)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {}
         }
     }
@@ -40,6 +43,8 @@ object SoundManager {
         try {
             val bytes = cachedBytes[type.ordinal] ?: getOrLoadBytes(type)
             playSoundAlert(type, bytes)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {}
     }
 

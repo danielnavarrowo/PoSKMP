@@ -455,24 +455,3 @@ fun CustomerFormDialog(
         }
     )
 }
-
-@Composable
-fun CustomerFormDialog(
-    customer: Customer?,
-    onDismissRequest: () -> Unit,
-    onSave: (
-        id: String?,
-        nombre: String,
-        telefono: String,
-        direccion: String,
-        notas: String,
-        limiteCredito: Double,
-        siempreMayoreo: Boolean
-    ) -> Unit
-) = CustomerFormDialog(
-    customer = customer,
-    onDismissRequest = onDismissRequest,
-    onSave = { id, nombre, telefono, direccion, notas, limiteCredito, siempreMayoreo, _, _ ->
-        onSave(id, nombre, telefono, direccion, notas, limiteCredito, siempreMayoreo)
-    }
-)

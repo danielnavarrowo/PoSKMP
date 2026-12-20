@@ -20,6 +20,7 @@ import com.dnavarro.poskmp.domain.model.ReceiptDocument
 import com.dnavarro.poskmp.domain.model.ReceiptFontFamily
 import com.dnavarro.poskmp.domain.model.ReceiptLine
 import com.dnavarro.poskmp.domain.model.aguinaldoPictureExtensionForMimeType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -132,6 +133,8 @@ actual object QuoteShareHelper {
                     context.startActivity(chooser)
                     onSuccess("Cotización lista para compartir.")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     onError("No se pudo compartir la cotización: ${e.message ?: "error desconocido"}")
@@ -221,6 +224,8 @@ actual object QuoteShareHelper {
                         throw e
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     onError("No se pudo guardar la imagen: ${e.message ?: "error desconocido"}")
@@ -287,6 +292,8 @@ actual object QuoteShareHelper {
                     context.startActivity(chooser)
                     onSuccess("Imagen lista para compartir.")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     onError("No se pudo compartir la imagen: ${e.message ?: "error desconocido"}")

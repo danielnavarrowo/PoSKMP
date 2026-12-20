@@ -26,6 +26,7 @@ import com.dnavarro.poskmp.data.SettingsRepository
 import com.dnavarro.poskmp.data.sync.SyncRepository
 import com.dnavarro.poskmp.data.sync.SyncStateEnum
 import com.dnavarro.poskmp.util.matchesSearchQuery
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -348,6 +349,8 @@ class ClientesViewModel(
                 withContext(Dispatchers.IO) {
                     syncRepository.syncAll(isManual = true)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             } finally {
                 _internalState.value.selectedCustomerForStatement?.let { customer ->

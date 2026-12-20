@@ -36,6 +36,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 class SupabaseRemoteDataSourceTest {
 
@@ -620,7 +621,7 @@ class SupabaseRemoteDataSourceTest {
         val inFlightJob = async {
             remote.pullProducts("https://proj-a.supabase.co", "key-a", 10L)
         }
-        withTimeout(2_000L) { inFlightStarted.await() }
+        withTimeout(2_000L.milliseconds) { inFlightStarted.await() }
 
         // 3. Switch credentials at runtime to uppercase HTTPS://(urlB, keyB) while request A is in flight
         val switchedRes = remote.pullProducts("HTTPS://proj-b.supabase.co/", "key-b", 20L)
@@ -652,7 +653,7 @@ class SupabaseRemoteDataSourceTest {
         val job = async {
             remote.pullProducts("https://proj.supabase.co", "key", 0L)
         }
-        withTimeout(2_000L) { requestStarted.await() }
+        withTimeout(2_000L.milliseconds) { requestStarted.await() }
         job.cancel()
         assertFailsWith<CancellationException> {
             job.await()
@@ -667,7 +668,7 @@ class SupabaseRemoteDataSourceTest {
         val testConnJob = async {
             testConnRemote.testConnection("https://proj.supabase.co", "key")
         }
-        withTimeout(2_000L) { testConnStarted.await() }
+        withTimeout(2_000L.milliseconds) { testConnStarted.await() }
         testConnJob.cancel()
         assertFailsWith<CancellationException> {
             testConnJob.await()

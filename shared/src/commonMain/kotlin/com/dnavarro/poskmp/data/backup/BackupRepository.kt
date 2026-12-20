@@ -2,6 +2,7 @@ package com.dnavarro.poskmp.data.backup
 
 import com.dnavarro.poskmp.data.SettingsRepository
 import com.dnavarro.poskmp.util.currentTimeMillis
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -150,6 +151,8 @@ class BackupRepositoryImpl(
         val customPath = settingsRepository.backupDirectoryPathFlow.first()
         try {
             driver.createBackup(customPath)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {}
 
         driver.restoreBackup(filePath)

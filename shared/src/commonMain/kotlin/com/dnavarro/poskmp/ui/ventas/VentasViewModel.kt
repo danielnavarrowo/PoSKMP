@@ -23,6 +23,7 @@ import com.dnavarro.poskmp.domain.usecase.GetShiftSummaryUseCase
 import com.dnavarro.poskmp.domain.usecase.RecordCashMovementUseCase
 import com.dnavarro.poskmp.domain.usecase.ReprintSaleReceiptUseCase
 import com.dnavarro.poskmp.util.currentTimeMillis
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -241,6 +242,8 @@ class VentasViewModel(
                 withContext(Dispatchers.IO) {
                     syncRepository.syncAll(isManual = true)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             } finally {
                 isManualSyncActive = false
@@ -439,19 +442,20 @@ class VentasViewModel(
             _uiState.update { it.copy(isLoading = true) }
 
             val shifts = shiftRepository.getShiftsBetween(startTime, endTime)
-            val effectiveShiftId = shiftId
 
-            val summary = getSalesSummaryUseCase.getSummary(startTime, endTime, effectiveShiftId)
-            val deliveryComparison = getSalesSummaryUseCase.getDeliveryComparison(startTime, endTime, effectiveShiftId)
-            val soldProducts = getSalesSummaryUseCase.getSoldProducts(startTime, endTime, shiftId = effectiveShiftId)
-            val topSellers = getSalesSummaryUseCase.getTopSellers(startTime, endTime, limit = 10, shiftId = effectiveShiftId)
-            val leastSellers = getSalesSummaryUseCase.getLeastSellers(startTime, endTime, limit = 10, shiftId = effectiveShiftId)
-            val paymentMethodMetrics = getSalesSummaryUseCase.getPaymentMethodMetrics(startTime, endTime, summary.totalVentas, shiftId = effectiveShiftId)
-            val categorySalesMetrics = getSalesSummaryUseCase.getCategorySalesMetrics(startTime, endTime, summary.totalVentas, shiftId = effectiveShiftId)
-            val dailySalesMetrics = getSalesSummaryUseCase.getDailySalesMetrics(startTime, endTime, shiftId = effectiveShiftId)
-            val recentSales = saleRepository.getSalesBetween(startTime, endTime, limit = -1, offset = 0, shiftId = effectiveShiftId)
+            val summary = getSalesSummaryUseCase.getSummary(startTime, endTime, shiftId)
+            val deliveryComparison = getSalesSummaryUseCase.getDeliveryComparison(startTime, endTime,
+                shiftId
+            )
+            val soldProducts = getSalesSummaryUseCase.getSoldProducts(startTime, endTime, shiftId = shiftId)
+            val topSellers = getSalesSummaryUseCase.getTopSellers(startTime, endTime, limit = 10, shiftId = shiftId)
+            val leastSellers = getSalesSummaryUseCase.getLeastSellers(startTime, endTime, limit = 10, shiftId = shiftId)
+            val paymentMethodMetrics = getSalesSummaryUseCase.getPaymentMethodMetrics(startTime, endTime, summary.totalVentas, shiftId = shiftId)
+            val categorySalesMetrics = getSalesSummaryUseCase.getCategorySalesMetrics(startTime, endTime, summary.totalVentas, shiftId = shiftId)
+            val dailySalesMetrics = getSalesSummaryUseCase.getDailySalesMetrics(startTime, endTime, shiftId = shiftId)
+            val recentSales = saleRepository.getSalesBetween(startTime, endTime, limit = -1, offset = 0, shiftId = shiftId)
             val displayedShiftSummary = fetchDisplayedShiftSummary(
-                selectedShiftId = effectiveShiftId,
+                selectedShiftId = shiftId,
                 shiftsForSelectedPeriod = shifts,
                 activeShift = _uiState.value.activeShift
             )
@@ -460,7 +464,7 @@ class VentasViewModel(
                 it.copy(
                     isLoading = false,
                     shiftsForSelectedPeriod = shifts,
-                    selectedShiftId = effectiveShiftId,
+                    selectedShiftId = shiftId,
                     summary = summary,
                     displayedShiftSummary = displayedShiftSummary,
                     deliveryComparison = deliveryComparison,
