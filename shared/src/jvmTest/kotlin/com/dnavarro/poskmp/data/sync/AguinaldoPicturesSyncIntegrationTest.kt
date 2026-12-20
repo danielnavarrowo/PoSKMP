@@ -128,8 +128,8 @@ class AguinaldoPicturesSyncIntegrationTest {
         assertEquals("image/png", fakeRemote.remoteAguinaldoPictureObjects[pic2.storagePath]?.second)
 
         assertEquals(2, fakeRemote.remoteAguinaldoPictures.size)
-        assertTrue(fakeRemote.remoteAguinaldoPictures[pic1.id]?.isActive == true)
-        assertTrue(fakeRemote.remoteAguinaldoPictures[pic2.id]?.isActive == true)
+        assertEquals(fakeRemote.remoteAguinaldoPictures[pic1.id]?.isActive, true)
+        assertEquals(fakeRemote.remoteAguinaldoPictures[pic2.id]?.isActive, true)
         deviceA.database.appDatabaseQueries.selectAllPicturesByAguinaldoId(created.id).executeAsList().forEach {
             assertEquals("SYNCED", it.sync_state)
         }
@@ -196,7 +196,7 @@ class AguinaldoPicturesSyncIntegrationTest {
         assertTrue(fakeRemote.remoteAguinaldoPictureObjects.containsKey(pic2.storagePath))
         assertTrue(fakeRemote.remoteAguinaldoPictureObjects.containsKey(pic3.storagePath))
         assertContentEquals(bytes3, fakeRemote.remoteAguinaldoPictureObjects[pic3.storagePath]?.first)
-        assertTrue(fakeRemote.remoteAguinaldoPictures[pic3.id]?.isActive == true)
+        assertEquals(fakeRemote.remoteAguinaldoPictures[pic3.id]?.isActive, true)
 
         // 4. Device B pulls -> deleted pic1 removed from active list & local file cache; pic3 visible & loadable
         val syncB2 = deviceB.syncRepository.syncAll(force = true)
@@ -304,7 +304,11 @@ class AguinaldoPicturesSyncIntegrationTest {
         assertTrue(failedDeleteSync.isFailure)
         assertEquals(syncedWatermark, deviceA.settings.lastSyncTimestampFlow.first())
         assertEquals("PENDING_DELETE", queries.selectAguinaldoPictureById(pic.id).executeAsOne().sync_state)
-        assertTrue(fakeRemote.remoteAguinaldoPictures[pic.id]?.isActive == true, "Remote metadata must remain active until Storage delete succeeds")
+        assertEquals(
+            fakeRemote.remoteAguinaldoPictures[pic.id]?.isActive,
+            true,
+            "Remote metadata must remain active until Storage delete succeeds"
+        )
 
         // Clear failure and retry
         fakeRemote.resetErrors()

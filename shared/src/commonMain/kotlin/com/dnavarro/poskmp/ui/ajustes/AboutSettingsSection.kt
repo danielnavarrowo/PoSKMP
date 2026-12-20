@@ -88,7 +88,6 @@ import poskmp.shared.generated.resources.updates_section_subtitle
 import poskmp.shared.generated.resources.updates_section_title
 import poskmp.shared.generated.resources.upload
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AboutSettingsSection(
     currentVersion: String,

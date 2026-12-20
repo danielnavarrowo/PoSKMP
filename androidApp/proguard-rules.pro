@@ -36,3 +36,11 @@
 -keepclasseswithmembers class com.dnavarro.poskmp.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep,includedescriptorclasses class io.github.jan.supabase.**$$serializer { *; }
+-keepclassmembers class io.github.jan.supabase.** {
+    *** Companion;
+}
+-keepclasseswithmembers class io.github.jan.supabase.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep @kotlinx.serialization.Serializable class io.github.jan.supabase.** { *; }

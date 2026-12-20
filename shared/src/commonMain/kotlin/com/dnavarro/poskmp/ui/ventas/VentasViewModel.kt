@@ -439,13 +439,7 @@ class VentasViewModel(
             _uiState.update { it.copy(isLoading = true) }
 
             val shifts = shiftRepository.getShiftsBetween(startTime, endTime)
-            val effectiveShiftId = if (preserveSelectedShift && shifts.any { it.id == shiftId }) {
-                shiftId
-            } else if (preserveSelectedShift && shiftId == null) {
-                null
-            } else {
-                null
-            }
+            val effectiveShiftId = shiftId
 
             val summary = getSalesSummaryUseCase.getSummary(startTime, endTime, effectiveShiftId)
             val deliveryComparison = getSalesSummaryUseCase.getDeliveryComparison(startTime, endTime, effectiveShiftId)

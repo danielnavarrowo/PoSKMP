@@ -2,7 +2,6 @@ package com.dnavarro.poskmp.ui.venta
 
 import com.dnavarro.poskmp.db.Products
 import com.dnavarro.poskmp.ui.CartItem
-import com.dnavarro.poskmp.util.formatPrice
 import kotlin.math.roundToLong
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -65,6 +65,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 class VentaPricingReactivityAndReceiptTest {
 
@@ -759,11 +760,11 @@ class VentaPricingReactivityAndReceiptTest {
         // Assert discount summary section in receipt
         val totalSinDescLine = renderedLines.find { it.contains("Total sin desc:") }
         assertNotNull(totalSinDescLine, "Receipt must contain 'Total sin desc:'")
-        assertTrue(totalSinDescLine.contains("230.00"), "Total sin desc must display \$230.00")
+        assertTrue(totalSinDescLine.contains("230.00"), $$"Total sin desc must display $230.00")
 
         val ahorroLine = renderedLines.find { it.contains("Ahorro:") }
         assertNotNull(ahorroLine, "Receipt must contain 'Ahorro:'")
-        assertTrue(ahorroLine.contains("15.00"), "Ahorro must display \$15.00 (230.00 - 215.00)")
+        assertTrue(ahorroLine.contains("15.00"), $$"Ahorro must display $15.00 (230.00 - 215.00)")
     }
 
     @Test
@@ -841,17 +842,19 @@ class VentaPricingReactivityAndReceiptTest {
         // Verify "Total sin desc:" line
         val totalSinDescLine = renderedLines.find { it.contains("Total sin desc:") }
         assertNotNull(totalSinDescLine, "Reprinted receipt must contain 'Total sin desc:'")
-        assertTrue(totalSinDescLine.contains("370.00"), "Total sin desc must display \$370.00 from sale.totalOriginal")
+        assertTrue(totalSinDescLine.contains("370.00"),
+            $$"Total sin desc must display $370.00 from sale.totalOriginal"
+        )
 
         // Verify "Ahorro:" line
         val ahorroLine = renderedLines.find { it.contains("Ahorro:") }
         assertNotNull(ahorroLine, "Reprinted receipt must contain 'Ahorro:'")
-        assertTrue(ahorroLine.contains("110.00"), "Ahorro must display \$110.00 (370.00 - 260.00)")
+        assertTrue(ahorroLine.contains("110.00"), $$"Ahorro must display $110.00 (370.00 - 260.00)")
 
         // Verify Total line
         val totalLine = renderedLines.find { it.contains("TOTAL") }
         assertNotNull(totalLine, "Receipt must contain 'TOTAL'")
-        assertTrue(totalLine.contains("260.00"), "Total must display charged amount \$260.00")
+        assertTrue(totalLine.contains("260.00"), $$"Total must display charged amount $260.00")
     }
 
     @Test
@@ -912,10 +915,10 @@ class VentaPricingReactivityAndReceiptTest {
 
         // Collect uiState to start StateFlow
         val collectJob = launch { viewModel.uiState.collect() }
-        delay(100)
+        delay(100.milliseconds)
 
         viewModel.onSearchQueryChanged("coca")
-        delay(100)
+        delay(100.milliseconds)
 
         // All 3 match query "coca" as prefix
         var displayed = viewModel.uiState.value.displayedCatalogProducts
@@ -926,7 +929,7 @@ class VentaPricingReactivityAndReceiptTest {
 
         // Now emit salesStats boosting p1 ("Coca Cola Regular"), which previously had lower density
         productRepo.salesStatsFlow.value = mapOf("1" to ProductSalesStats("1", totalVentas = 100.0))
-        delay(100)
+        delay(100.milliseconds)
 
         displayed = viewModel.uiState.value.displayedCatalogProducts
         assertEquals("1", displayed.first().id, "Coca Cola Regular should be boosted to first place due to sales stats")
@@ -955,7 +958,7 @@ class VentaPricingReactivityAndReceiptTest {
             settingsRepo = settingsRepo
         )
         val collectJob = launch { viewModel.uiState.collect() }
-        delay(50)
+        delay(50.milliseconds)
 
         // Select a customer that normally receives wholesale pricing
         val wholesaleCustomer = createCustomer(
@@ -985,7 +988,7 @@ class VentaPricingReactivityAndReceiptTest {
         )
 
         viewModel.addSaleItemsToCart(saleItems)
-        delay(50)
+        delay(50.milliseconds)
 
         val cartItems = viewModel.getCartItems()
         assertEquals(1, cartItems.size)
@@ -1054,7 +1057,7 @@ class VentaPricingReactivityAndReceiptTest {
         )
 
         viewModel.addSaleItemsToCart(saleItems)
-        delay(50)
+        delay(50.milliseconds)
 
         val cartItems = viewModel.getCartItems()
         assertEquals(2, cartItems.size)

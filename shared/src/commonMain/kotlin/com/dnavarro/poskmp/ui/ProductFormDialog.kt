@@ -214,7 +214,6 @@ private data class FormCategorySuggestion(
     val isAi: Boolean = false
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductFormDialog(
     product: Products?, // Null or product with empty ID means new product

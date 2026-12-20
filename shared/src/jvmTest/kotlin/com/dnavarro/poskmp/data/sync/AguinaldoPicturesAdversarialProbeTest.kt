@@ -17,7 +17,14 @@ import com.dnavarro.poskmp.domain.usecase.AguinaldoItemInput
 import com.dnavarro.poskmp.domain.usecase.AguinaldoPictureInput
 import com.dnavarro.poskmp.domain.usecase.DeleteAguinaldoUseCase
 import com.dnavarro.poskmp.domain.usecase.SaveAguinaldoUseCase
-import com.sun.net.httpserver.HttpServer
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -25,8 +32,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
-import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
@@ -298,151 +308,175 @@ class AguinaldoPicturesAdversarialProbeTest {
 
     @Test
     fun supabaseRemoteDataSource_storageHttpWireFormat_unencodedSlash_and400ObjectNotFound(): Unit = runBlocking {
-        val recordedRequests = CopyOnWriteArrayList<Triple<String, String, Map<String, String>>>()
+        data class RecordedHttpRequest(
+            val method: String,
+            val encodedPath: String,
+            val headers: Map<String, String>,
+            val contentType: String?,
+            val bodyBytes: ByteArray
+        )
+
+        val recordedRequests = CopyOnWriteArrayList<RecordedHttpRequest>()
         val storedObjects = LinkedHashMap<String, ByteArray>()
         var deleteMode = "400_OBJECT_NOT_FOUND"
 
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
-            val method = exchange.requestMethod
-            val rawUri = exchange.requestURI.rawPath + (exchange.requestURI.rawQuery?.let { "?$it" } ?: "")
-            val headers = exchange.requestHeaders.entries.associate { (k, v) -> k.lowercase() to v.joinToString(",") }
-            val reqBody = exchange.requestBody.readBytes()
-            recordedRequests.add(Triple(method, rawUri, headers))
+        val remote = SupabaseRemoteDataSourceImpl(
+            httpEngineFactory = {
+                MockEngine { request ->
+                    val bodyBytes = request.body.toByteArray()
+                    val headerMap = request.headers.entries()
+                        .associate { (k, v) -> k.lowercase() to v.joinToString(",") }
+                    val encodedPath = request.url.encodedPath
+                    val contentType = request.body.contentType?.toString() ?: request.headers[HttpHeaders.ContentType]
+                    recordedRequests.add(
+                        RecordedHttpRequest(
+                            method = request.method.value,
+                            encodedPath = encodedPath,
+                            headers = headerMap,
+                            contentType = contentType,
+                            bodyBytes = bodyBytes
+                        )
+                    )
 
-            when (method) {
-                "POST" if rawUri.startsWith("/storage/v1/object/aguinaldo-pictures/") -> {
-                    val keyPath = rawUri.removePrefix("/storage/v1/object/aguinaldo-pictures/")
-                    storedObjects[keyPath] = reqBody
-                    val resp = """{"Key":"aguinaldo-pictures/$keyPath"}""".toByteArray()
-                    exchange.responseHeaders.add("Content-Type", "application/json")
-                    exchange.sendResponseHeaders(200, resp.size.toLong())
-                    exchange.responseBody.use { it.write(resp) }
-                }
-                "GET" if rawUri.startsWith("/storage/v1/object/aguinaldo-pictures/") -> {
-                    val keyPath = rawUri.removePrefix("/storage/v1/object/aguinaldo-pictures/")
-                    val bytes = storedObjects[keyPath]
-                    if (bytes == null) {
-                        val err = """{"statusCode":"404","error":"not_found","message":"Object not found"}""".toByteArray()
-                        exchange.sendResponseHeaders(404, err.size.toLong())
-                        exchange.responseBody.use { it.write(err) }
-                    } else {
-                        exchange.responseHeaders.add("Content-Type", "image/webp")
-                        exchange.sendResponseHeaders(200, bytes.size.toLong())
-                        exchange.responseBody.use { it.write(bytes) }
+                    when (request.method) {
+                        HttpMethod.Post if encodedPath.startsWith("/storage/v1/object/aguinaldo-pictures/") -> {
+                            val keyPath = encodedPath.removePrefix("/storage/v1/object/aguinaldo-pictures/")
+                            storedObjects[keyPath] = bodyBytes
+                            respond(
+                                content = """{"Key":"aguinaldo-pictures/$keyPath"}""",
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                            )
+                        }
+                        HttpMethod.Get if encodedPath.startsWith("/storage/v1/object/authenticated/aguinaldo-pictures/") -> {
+                            val keyPath = encodedPath.removePrefix("/storage/v1/object/authenticated/aguinaldo-pictures/")
+                            val bytes = storedObjects[keyPath]
+                            if (bytes == null) {
+                                respond(
+                                    content = """{"statusCode":"404","error":"not_found","message":"Object not found"}""",
+                                    status = HttpStatusCode.NotFound,
+                                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                                )
+                            } else {
+                                respond(
+                                    content = bytes,
+                                    status = HttpStatusCode.OK,
+                                    headers = headersOf(HttpHeaders.ContentType, "image/webp")
+                                )
+                            }
+                        }
+                        HttpMethod.Delete if encodedPath == "/storage/v1/object/aguinaldo-pictures" -> {
+                            when (deleteMode) {
+                                "400_OBJECT_NOT_FOUND" -> respond(
+                                    content = """{"statusCode":"404","error":"not_found","message":"Object not found"}""",
+                                    status = HttpStatusCode.BadRequest,
+                                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                                )
+
+                                "400_OTHER" -> respond(
+                                    content = """{"statusCode":"400","error":"bad_request","message":"Invalid bucket"}""",
+                                    status = HttpStatusCode.BadRequest,
+                                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                                )
+
+                                else -> respond(
+                                    content = "[]",
+                                    status = HttpStatusCode.OK,
+                                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                                )
+                            }
+                        }
+                        else -> respond(
+                            content = "",
+                            status = HttpStatusCode.NotFound
+                        )
                     }
-                }
-                "DELETE" if rawUri.startsWith("/storage/v1/object/aguinaldo-pictures/") -> {
-                    when (deleteMode) {
-                        "400_OBJECT_NOT_FOUND" -> {
-                            val err = """{"statusCode":"404","error":"not_found","message":"Object not found"}""".toByteArray()
-                            exchange.responseHeaders.add("Content-Type", "application/json")
-                            exchange.sendResponseHeaders(400, err.size.toLong())
-                            exchange.responseBody.use { it.write(err) }
-                        }
-
-                        "400_OTHER" -> {
-                            val err = """{"statusCode":"400","error":"bad_request","message":"Invalid bucket"}""".toByteArray()
-                            exchange.responseHeaders.add("Content-Type", "application/json")
-                            exchange.sendResponseHeaders(400, err.size.toLong())
-                            exchange.responseBody.use { it.write(err) }
-                        }
-
-                        else -> {
-                            exchange.sendResponseHeaders(200, -1)
-                        }
-                    }
-                }
-                else -> {
-                    exchange.sendResponseHeaders(404, -1)
                 }
             }
-        }
-        server.start()
+        )
 
-        val client = SupabaseRemoteDataSourceImpl.createDefaultHttpClient()
-        try {
-            val remote = SupabaseRemoteDataSourceImpl(client)
-            val baseUrl = "http://127.0.0.1:${server.address.port}"
-            val payload = ByteArray(1024) { (it % 253).toByte() }
-            val storagePath = "agui-uuid-1/pic-uuid-1.webp"
+        val baseUrl = "https://mock-project.supabase.co"
+        val payload = ByteArray(1024) { (it % 253).toByte() }
+        val storagePath = "agui-uuid-1/pic-uuid-1.webp"
 
-            val uploadRes = remote.uploadAguinaldoPictureObject(
-                url = "$baseUrl/",
-                key = "test-anon-key",
-                storagePath = storagePath,
-                bytes = payload,
-                mimeType = "image/webp"
-            )
-            assertTrue(uploadRes.isSuccess, "Upload failed: ${uploadRes.exceptionOrNull()}")
+        val uploadRes = remote.uploadAguinaldoPictureObject(
+            url = "$baseUrl/",
+            key = "test-anon-key",
+            storagePath = storagePath,
+            bytes = payload,
+            mimeType = "image/webp"
+        )
+        assertTrue(uploadRes.isSuccess, "Upload failed: ${uploadRes.exceptionOrNull()}")
 
-            val postReq = recordedRequests.last()
-            assertEquals("POST", postReq.first)
-            assertEquals("/storage/v1/object/aguinaldo-pictures/agui-uuid-1/pic-uuid-1.webp", postReq.second)
-            assertEquals("true", postReq.third["x-upsert"])
-            assertEquals("test-anon-key", postReq.third["apikey"])
-            assertEquals("Bearer test-anon-key", postReq.third["authorization"])
-            assertEquals("image/webp", postReq.third["content-type"])
-            assertContentEquals(payload, storedObjects[storagePath])
+        val postReq = recordedRequests.last()
+        assertEquals("POST", postReq.method)
+        assertEquals("/storage/v1/object/aguinaldo-pictures/agui-uuid-1/pic-uuid-1.webp", postReq.encodedPath)
+        assertEquals("true", postReq.headers["x-upsert"])
+        assertEquals("test-anon-key", postReq.headers["apikey"])
+        assertEquals("Bearer test-anon-key", postReq.headers["authorization"])
+        assertEquals("image/webp", postReq.contentType)
+        assertContentEquals(payload, storedObjects[storagePath])
 
-            val downloadRes = remote.downloadAguinaldoPictureObject(
-                url = baseUrl,
-                key = "test-anon-key",
-                storagePath = storagePath
-            )
-            assertTrue(downloadRes.isSuccess, "Download failed: ${downloadRes.exceptionOrNull()}")
-            assertContentEquals(payload, downloadRes.getOrThrow())
+        val downloadRes = remote.downloadAguinaldoPictureObject(
+            url = baseUrl,
+            key = "test-anon-key",
+            storagePath = storagePath
+        )
+        assertTrue(downloadRes.isSuccess, "Download failed: ${downloadRes.exceptionOrNull()}")
+        val getReq = recordedRequests.last()
+        assertEquals("GET", getReq.method)
+        assertEquals("/storage/v1/object/authenticated/aguinaldo-pictures/agui-uuid-1/pic-uuid-1.webp", getReq.encodedPath)
+        assertContentEquals(payload, downloadRes.getOrThrow())
 
-            // HTTP 400 "Object not found" -> treated as success
-            deleteMode = "400_OBJECT_NOT_FOUND"
-            val delNotFound = remote.deleteAguinaldoPictureObject(baseUrl, "test-anon-key", storagePath)
-            assertTrue(delNotFound.isSuccess, "HTTP 400 Object not found must succeed")
+        // HTTP 400 "Object not found" -> treated as success
+        deleteMode = "400_OBJECT_NOT_FOUND"
+        val delNotFound = remote.deleteAguinaldoPictureObject(baseUrl, "test-anon-key", storagePath)
+        assertTrue(delNotFound.isSuccess, "HTTP 400 Object not found must succeed")
+        val delReq = recordedRequests.last()
+        assertEquals("DELETE", delReq.method)
+        assertEquals("/storage/v1/object/aguinaldo-pictures", delReq.encodedPath)
+        val prefixesJson = Json.parseToJsonElement(delReq.bodyBytes.decodeToString()).jsonObject["prefixes"]!!.jsonArray
+        assertEquals(listOf(storagePath), prefixesJson.map { it.jsonPrimitive.content })
 
-            // HTTP 400 other error -> must fail
-            deleteMode = "400_OTHER"
-            val delBadReq = remote.deleteAguinaldoPictureObject(baseUrl, "test-anon-key", storagePath)
-            assertTrue(delBadReq.isFailure, "HTTP 400 non-not-found error must fail")
-        } finally {
-            client.close()
-            server.stop(0)
-        }
+        // HTTP 400 other error -> must fail
+        deleteMode = "400_OTHER"
+        val delBadReq = remote.deleteAguinaldoPictureObject(baseUrl, "test-anon-key", storagePath)
+        assertTrue(delBadReq.isFailure, "HTTP 400 non-not-found error must fail")
     }
 
     @Test
     fun supabaseRemoteDataSource_encodesSpecialCharactersInStoragePathSegments(): Unit = runBlocking {
         val recordedPaths = CopyOnWriteArrayList<String>()
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
-            val rawUri = exchange.requestURI.rawPath + (exchange.requestURI.rawQuery?.let { "?$it" } ?: "")
-            recordedPaths.add(rawUri)
-            exchange.sendResponseHeaders(200, -1)
-        }
-        server.start()
+        val remote = SupabaseRemoteDataSourceImpl(
+            httpEngineFactory = {
+                MockEngine { request ->
+                    recordedPaths.add(request.url.encodedPath)
+                    respond(
+                        content = """{"Key":"aguinaldo-pictures/encoded"}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                    )
+                }
+            }
+        )
 
-        val client = SupabaseRemoteDataSourceImpl.createDefaultHttpClient()
-        try {
-            val remote = SupabaseRemoteDataSourceImpl(client)
-            val baseUrl = "http://127.0.0.1:${server.address.port}"
-            val specialPath = "agui #1/pic 1?v=2.jpg"
+        val baseUrl = "https://mock-project.supabase.co"
+        val specialPath = "agui #1/pic 1?v=2.jpg"
 
-            val res = remote.uploadAguinaldoPictureObject(
-                url = baseUrl,
-                key = "test-anon-key",
-                storagePath = specialPath,
-                bytes = byteArrayOf(1, 2, 3),
-                mimeType = "image/jpeg"
-            )
-            assertTrue(res.isSuccess)
-            val actualPath = recordedPaths.single()
-            assertEquals(
-                "/storage/v1/object/aguinaldo-pictures/agui%20%231/pic%201%3Fv=2.jpg",
-                actualPath,
-                "Special chars in storagePath were not path-segment encoded (actual: $actualPath)"
-            )
-        } finally {
-            client.close()
-            server.stop(0)
-        }
+        val res = remote.uploadAguinaldoPictureObject(
+            url = baseUrl,
+            key = "test-anon-key",
+            storagePath = specialPath,
+            bytes = byteArrayOf(1, 2, 3),
+            mimeType = "image/jpeg"
+        )
+        assertTrue(res.isSuccess, "Upload failed: ${res.exceptionOrNull()}")
+        val actualPath = recordedPaths.single()
+        assertEquals(
+            "/storage/v1/object/aguinaldo-pictures/agui%20%231/pic%201%3Fv=2.jpg",
+            actualPath,
+            "Special chars in storagePath were not path-segment encoded (actual: $actualPath)"
+        )
     }
 
     @Test

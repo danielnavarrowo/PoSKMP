@@ -32,8 +32,6 @@ import kotlinx.coroutines.flow.flowOf
 import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class VentaViewModelPriceTierCyclingTest {
 
@@ -65,8 +63,8 @@ class VentaViewModelPriceTierCyclingTest {
     private fun createVentaViewModel(): VentaViewModel {
         val dummyInvocationHandler = java.lang.reflect.InvocationHandler { _, method, _ ->
             val rt = method.returnType
-            when {
-                rt == Flow::class.java -> {
+            when (rt) {
+                Flow::class.java -> {
                     when (method.name) {
                         "getUseProductTableInCatalogFlow" -> flowOf(false)
                         "getDeviceIdFlow" -> flowOf("test-device")
@@ -101,17 +99,17 @@ class VentaViewModelPriceTierCyclingTest {
                         else -> flowOf<Any?>(null)
                     }
                 }
-                rt == StateFlow::class.java -> MutableStateFlow<Any?>(null)
-                rt == Boolean::class.javaPrimitiveType -> false
-                rt == Int::class.javaPrimitiveType -> 0
-                rt == Long::class.javaPrimitiveType -> 0L
-                rt == Double::class.javaPrimitiveType -> 0.0
-                rt == Float::class.javaPrimitiveType -> 0.0f
-                rt == String::class.java -> "test-device"
-                rt == List::class.java -> emptyList<Any>()
-                rt == Map::class.java -> emptyMap<Any, Any>()
-                rt == Set::class.java -> emptySet<Any>()
-                rt == Result::class.java -> Result.success(Unit)
+                StateFlow::class.java -> MutableStateFlow<Any?>(null)
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Long::class.javaPrimitiveType -> 0L
+                Double::class.javaPrimitiveType -> 0.0
+                Float::class.javaPrimitiveType -> 0.0f
+                String::class.java -> "test-device"
+                List::class.java -> emptyList<Any>()
+                Map::class.java -> emptyMap<Any, Any>()
+                Set::class.java -> emptySet<Any>()
+                Result::class.java -> Result.success(Unit)
                 else -> null
             }
         }

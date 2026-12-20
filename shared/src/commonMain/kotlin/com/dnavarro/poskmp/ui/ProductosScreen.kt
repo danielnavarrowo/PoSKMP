@@ -257,7 +257,6 @@ enum class ProductSortOrder {
     ASC, DESC
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ProductosScreen(
     viewModel: ProductosViewModel,
@@ -1523,7 +1522,6 @@ fun ProductosScreen(
         }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ProductFilterAndSortBottomSheet(
     isCompact: Boolean = false,

@@ -93,7 +93,6 @@ import poskmp.shared.generated.resources.sync
 import poskmp.shared.generated.resources.sync_now_button
 import poskmp.shared.generated.resources.warning
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SyncSettingsSection(
     supabaseUrl: String,

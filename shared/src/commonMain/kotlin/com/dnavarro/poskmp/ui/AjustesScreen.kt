@@ -263,7 +263,7 @@ fun AjustesScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3AdaptiveApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun AjustesScreen(
     modifier: Modifier = Modifier,

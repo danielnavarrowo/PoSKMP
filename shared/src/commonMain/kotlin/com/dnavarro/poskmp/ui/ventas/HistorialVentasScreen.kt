@@ -596,7 +596,6 @@ fun SaleTicketCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SaleFilterBottomSheet(
     sortField: SaleSortField,

@@ -926,8 +926,8 @@ class VentaViewModel(
             val currentList = _cartItems.value.toMutableList()
             var changed = false
 
-            for (saleItem in validItems) {
-                val catalogProduct = saleItem.productId
+            for ((_, _, productId, productNombre, cantidad, precioUnitario, costoUnitario) in validItems) {
+                val catalogProduct = productId
                     ?.takeIf { !it.startsWith("UNREG-") }
                     ?.let { repository.getProductById(it) }
 
@@ -938,9 +938,9 @@ class VentaViewModel(
                         catalogProduct.precio
                     }
                     val effectiveQty = if (catalogProduct.por_peso == 1L) {
-                        saleItem.cantidad
+                        cantidad
                     } else {
-                        (saleItem.cantidad * 1000.0).roundToInt() / 1000.0
+                        (cantidad * 1000.0).roundToInt() / 1000.0
                     }
                     if (effectiveQty <= 0.0) continue
 
@@ -976,21 +976,21 @@ class VentaViewModel(
                     changed = true
                 } else {
                     val now = currentTimeMillis()
-                    val safePrice = if (saleItem.precioUnitario.isFinite() && saleItem.precioUnitario >= 0.0) {
-                        saleItem.precioUnitario
+                    val safePrice = if (precioUnitario.isFinite() && precioUnitario >= 0.0) {
+                        precioUnitario
                     } else {
                         0.0
                     }
-                    val safeCost = if (saleItem.costoUnitario.isFinite() && saleItem.costoUnitario >= 0.0) {
-                        saleItem.costoUnitario
+                    val safeCost = if (costoUnitario.isFinite() && costoUnitario >= 0.0) {
+                        costoUnitario
                     } else {
                         0.0
                     }
-                    val isWeight = saleItem.cantidad % 1.0 != 0.0
+                    val isWeight = cantidad % 1.0 != 0.0
                     val fallbackProduct = Products(
                         id = "UNREG-${generateUUID()}",
                         codigos = "[]",
-                        nombre = saleItem.productNombre,
+                        nombre = productNombre,
                         precio = safePrice,
                         costo = safeCost,
                         categoria = "Producto común",
@@ -1007,7 +1007,7 @@ class VentaViewModel(
                     currentList.add(
                         CartItem(
                             product = fallbackProduct,
-                            quantity = saleItem.cantidad,
+                            quantity = cantidad,
                             originalPrice = safePrice,
                             isManualWholesale = false,
                             appliedTier = PriceTier.RETAIL,

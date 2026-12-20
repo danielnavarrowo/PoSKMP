@@ -58,54 +58,67 @@ actual object PlatformUpdater {
         return null
     }
 
+    internal fun selectLinuxAsset(
+        assets: List<ReleaseAsset>,
+        isCurrentAppImage: Boolean,
+        isDebian: Boolean,
+        isRedHat: Boolean,
+        isArch: Boolean
+    ): ReleaseAsset? {
+        if (isCurrentAppImage) {
+            // Si la app se está ejecutando como AppImage, debe actualizarse con el AppImage
+            return assets.firstOrNull { it.name.endsWith(".AppImage", ignoreCase = true) }
+                ?: assets.firstOrNull { it.name.endsWith(".tar.gz", ignoreCase = true) && !it.name.contains(".pkg.tar", ignoreCase = true) }
+                ?: assets.firstOrNull { it.name.contains("linux", ignoreCase = true) }
+        }
+
+        // No es AppImage: detectar paquete nativo según la distribución (deb, rpm, pkg.tar).
+        // Nota: .deb y .rpm también instalan en /opt/poskmp, por lo que no se usa esa ruta para inferir Arch.
+        return when {
+            isArch -> {
+                assets.firstOrNull { it.name.contains(".pkg.tar", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.endsWith(".AppImage", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.contains("linux", ignoreCase = true) }
+            }
+            isDebian -> {
+                assets.firstOrNull { it.name.endsWith(".deb", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.endsWith(".AppImage", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.endsWith(".tar.gz", ignoreCase = true) && !it.name.contains(".pkg.tar", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.contains("linux", ignoreCase = true) }
+            }
+            isRedHat -> {
+                assets.firstOrNull { it.name.endsWith(".rpm", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.endsWith(".AppImage", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.endsWith(".tar.gz", ignoreCase = true) && !it.name.contains(".pkg.tar", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.contains("linux", ignoreCase = true) }
+            }
+            else -> {
+                assets.firstOrNull { it.name.contains(".pkg.tar", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.endsWith(".AppImage", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.endsWith(".deb", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.endsWith(".rpm", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.endsWith(".tar.gz", ignoreCase = true) && !it.name.contains(".pkg.tar", ignoreCase = true) }
+                    ?: assets.firstOrNull { it.name.contains("linux", ignoreCase = true) }
+            }
+        }
+    }
+
     actual fun findMatchingAsset(assets: List<ReleaseAsset>): ReleaseAsset? {
         val osName = System.getProperty("os.name", "").lowercase()
         val isLinux = osName.contains("linux")
         val isWindows = osName.contains("windows")
 
         return if (isLinux) {
-            val isCurrentAppImage = isRunningAppImage()
-
-            if (isCurrentAppImage) {
-                // Si la app se está ejecutando como AppImage, debe actualizarse con el AppImage
-                assets.firstOrNull { it.name.endsWith(".AppImage", ignoreCase = true) }
-                    ?: assets.firstOrNull { it.name.endsWith(".tar.gz", ignoreCase = true) && !it.name.contains(".pkg.tar", ignoreCase = true) }
-                    ?: assets.firstOrNull { it.name.contains("linux", ignoreCase = true) }
-            } else {
-                // No es AppImage: detectar si el sistema o instalación usa .pkg.tar (Arch), .deb o .rpm
-                val isDebian = File("/etc/debian_version").exists() || File("/usr/bin/dpkg").exists()
-                val isRedHat = File("/etc/redhat-release").exists() || File("/etc/fedora-release").exists() || (File("/usr/bin/rpm").exists() && !isDebian)
-                val isArch = File("/etc/arch-release").exists() || File("/etc/cachyos-release").exists() || File("/usr/bin/pacman").exists()
-                val isInstalledArchPkg = getLinuxExecutablePath()?.startsWith("/opt/poskmp") == true
-
-                when {
-                    isArch || isInstalledArchPkg -> {
-                        assets.firstOrNull { it.name.contains(".pkg.tar", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.endsWith(".AppImage", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.contains("linux", ignoreCase = true) }
-                    }
-                    isDebian -> {
-                        assets.firstOrNull { it.name.endsWith(".deb", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.endsWith(".AppImage", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.endsWith(".tar.gz", ignoreCase = true) && !it.name.contains(".pkg.tar", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.contains("linux", ignoreCase = true) }
-                    }
-                    isRedHat -> {
-                        assets.firstOrNull { it.name.endsWith(".rpm", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.endsWith(".AppImage", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.endsWith(".tar.gz", ignoreCase = true) && !it.name.contains(".pkg.tar", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.contains("linux", ignoreCase = true) }
-                    }
-                    else -> {
-                        assets.firstOrNull { it.name.contains(".pkg.tar", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.endsWith(".AppImage", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.endsWith(".deb", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.endsWith(".rpm", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.endsWith(".tar.gz", ignoreCase = true) && !it.name.contains(".pkg.tar", ignoreCase = true) }
-                            ?: assets.firstOrNull { it.name.contains("linux", ignoreCase = true) }
-                    }
-                }
-            }
+            val isDebian = File("/etc/debian_version").exists() || File("/usr/bin/dpkg").exists()
+            val isRedHat = File("/etc/redhat-release").exists() || File("/etc/fedora-release").exists() || (File("/usr/bin/rpm").exists() && !isDebian)
+            val isArch = File("/etc/arch-release").exists() || File("/etc/cachyos-release").exists() || File("/usr/bin/pacman").exists()
+            selectLinuxAsset(
+                assets = assets,
+                isCurrentAppImage = isRunningAppImage(),
+                isDebian = isDebian,
+                isRedHat = isRedHat,
+                isArch = isArch
+            )
         } else if (isWindows) {
             assets.firstOrNull { it.name.endsWith("-portable.zip", ignoreCase = true) }
                 ?: assets.firstOrNull { it.name.endsWith(".zip", ignoreCase = true) }
@@ -524,7 +537,13 @@ actual object PlatformUpdater {
                         ;;
                     *.deb)
                         if command -v apt-get >/dev/null 2>&1; then
-                            pkexec apt-get install -y --reinstall "$PACKAGE_FILE" && INSTALLED=1
+                            pkexec env DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "$PACKAGE_FILE"
+                            RC=$?
+                            if [ "$RC" -eq 0 ]; then
+                                INSTALLED=1
+                            elif [ "$RC" -ne 126 ] && [ "$RC" -ne 127 ] && command -v dpkg >/dev/null 2>&1; then
+                                pkexec dpkg -i "$PACKAGE_FILE" && INSTALLED=1
+                            fi
                         elif command -v dpkg >/dev/null 2>&1; then
                             pkexec dpkg -i "$PACKAGE_FILE" && INSTALLED=1
                         fi

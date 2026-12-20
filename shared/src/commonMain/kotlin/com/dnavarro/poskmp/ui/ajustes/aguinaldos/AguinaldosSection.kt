@@ -98,7 +98,6 @@ import poskmp.shared.generated.resources.price
 import poskmp.shared.generated.resources.retail_price
 import poskmp.shared.generated.resources.warning
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AguinaldosSection(
     viewModel: AguinaldosViewModel,

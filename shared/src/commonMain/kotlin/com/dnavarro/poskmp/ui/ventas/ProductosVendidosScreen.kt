@@ -741,7 +741,6 @@ fun ProductosVendidosScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SoldProductFilterAndSortBottomSheet(
     sortField: SoldProductSortField,

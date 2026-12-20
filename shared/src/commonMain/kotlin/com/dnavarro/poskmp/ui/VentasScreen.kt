@@ -979,7 +979,6 @@ fun VentasScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DateRangePickerDialog(
     onDismissRequest: () -> Unit,

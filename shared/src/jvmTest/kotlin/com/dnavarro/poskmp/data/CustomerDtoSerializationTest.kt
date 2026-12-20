@@ -2,7 +2,6 @@ package com.dnavarro.poskmp.data
 
 import com.dnavarro.poskmp.data.source.remote.dto.CustomerDto
 import com.dnavarro.poskmp.domain.model.CustomerDiscountType
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals

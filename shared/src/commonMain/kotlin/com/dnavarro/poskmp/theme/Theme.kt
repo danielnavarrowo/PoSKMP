@@ -34,7 +34,6 @@ expect fun SystemDynamicTheme(
     content: @Composable () -> Unit
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppTheme(
     seedColor: Color = DEFAULT_SEED_COLOR,

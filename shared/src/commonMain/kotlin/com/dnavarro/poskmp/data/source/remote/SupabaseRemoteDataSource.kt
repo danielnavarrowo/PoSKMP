@@ -16,30 +16,30 @@ import com.dnavarro.poskmp.data.source.remote.dto.ShiftDto
 import com.dnavarro.poskmp.data.source.remote.dto.StoreSettingsDto
 import com.dnavarro.poskmp.domain.model.AGUINALDO_PICTURES_BUCKET
 import com.dnavarro.poskmp.domain.model.AGUINALDO_PICTURES_TABLE
-import io.ktor.client.HttpClient
-import io.ktor.client.call.body
-import io.ktor.client.engine.cio.CIO
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.annotations.SupabaseInternal
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.exceptions.RestException
+import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.serializer.KotlinXSerializer
+import io.github.jan.supabase.storage.Storage
+import io.github.jan.supabase.storage.storage
+import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.plugins.timeout
-import io.ktor.client.request.delete
-import io.ktor.client.request.get
-import io.ktor.client.request.header
-import io.ktor.client.request.parameter
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.appendPathSegments
-import io.ktor.http.content.ByteArrayContent
-import io.ktor.http.contentType
-import io.ktor.http.takeFrom
-import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration.Companion.milliseconds
 
 interface SupabaseRemoteDataSource {
     suspend fun testConnection(url: String, key: String): Result<Boolean>
@@ -93,73 +93,269 @@ interface SupabaseRemoteDataSource {
 }
 
 class SupabaseRemoteDataSourceImpl(
-    private val httpClient: HttpClient = createDefaultHttpClient()
+    private val httpEngineFactory: (() -> HttpClientEngine)? = null
 ) : SupabaseRemoteDataSource {
 
     companion object {
+        private const val DEFAULT_REQUEST_TIMEOUT_MS = 30_000L
         private const val STORAGE_REQUEST_TIMEOUT_MS = 60_000L
+        private const val CONNECT_TIMEOUT_MS = 15_000L
+        private const val PAGE_SIZE = 1000
+        private const val UPSERT_CHUNK_SIZE = 500
+    }
 
-        fun createDefaultHttpClient(): HttpClient {
-            return HttpClient(CIO) {
-                install(HttpTimeout) {
-                    connectTimeoutMillis = 15_000L
-                    socketTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
-                    requestTimeoutMillis = 30_000L
-                }
-                install(ContentNegotiation) {
-                    json(Json {
-                        prettyPrint = false
-                        isLenient = true
-                        ignoreUnknownKeys = true
-                        encodeDefaults = true
-                    })
-                }
-            }
-        }
+    private class ManagedClient(
+        val url: String,
+        val key: String,
+        val client: SupabaseClient,
+        var activeRequests: Int = 0,
+        var retired: Boolean = false,
+        var closed: Boolean = false
+    )
+
+    private val clientMutex = Mutex()
+    private var currentClient: ManagedClient? = null
+
+    private val supabaseJson = Json {
+        prettyPrint = false
+        isLenient = true
+        ignoreUnknownKeys = true
+        encodeDefaults = true
     }
 
     private fun normalizeUrl(url: String): String {
-        return url.trim().trimEnd('/')
-    }
-
-    /**
-     * Builds a deterministic PostgREST order/filter query string with `id.asc` as a unique
-     * tie-breaker so OFFSET pagination never skips or duplicates rows with equal timestamps.
-     */
-    private fun buildIncrementalOrderQuery(timestampColumn: String, sinceTimestamp: Long): String {
-        val orderClause = "order=$timestampColumn.asc,id.asc"
-        return if (sinceTimestamp > 0) {
-            "$timestampColumn=gt.$sinceTimestamp&$orderClause"
-        } else {
-            orderClause
+        val trimmed = url.trim().trimEnd('/')
+        return when {
+            trimmed.startsWith("https://", ignoreCase = true) ->
+                "https://" + trimmed.substring("https://".length)
+            trimmed.startsWith("http://", ignoreCase = true) ->
+                "http://" + trimmed.substring("http://".length)
+            else -> trimmed
         }
     }
 
-    private suspend inline fun <reified T> fetchAllPaged(
-        cleanUrl: String,
+    private fun validateCredentials(url: String, key: String): Pair<String, String> {
+        val cleanUrl = normalizeUrl(url)
+        val cleanKey = key.trim()
+        if (cleanUrl.isBlank() || cleanKey.isBlank()) {
+            throw IllegalArgumentException("URL o API Key vacías")
+        }
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+            throw IllegalArgumentException("La URL de Supabase debe iniciar con http:// o https://")
+        }
+        val afterScheme = cleanUrl.substringAfter("://")
+        val authority = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+        val hostPart = authority.substringAfter('@')
+        val host = if (hostPart.startsWith("[")) {
+            hostPart.substringBefore(']', missingDelimiterValue = "")
+        } else {
+            hostPart.substringBefore(':')
+        }
+        if (host.isBlank() || host == "[" || host.any { it.isWhitespace() }) {
+            throw IllegalArgumentException("URL de Supabase inválida: host vacío o inválido")
+        }
+        val lowerUrl = cleanUrl.lowercase()
+        val forbiddenModules = listOf("/rest/v1", "/storage/v1", "/auth/v1", "/realtime/v1")
+        if (forbiddenModules.any { lowerUrl.contains(it) }) {
+            throw IllegalArgumentException("La URL de Supabase no debe incluir rutas de módulos (/rest/v1, /storage/v1, /auth/v1, /realtime/v1)")
+        }
+        return cleanUrl to cleanKey
+    }
+
+    @OptIn(SupabaseInternal::class)
+    private fun buildSupabaseClient(cleanUrl: String, cleanKey: String): SupabaseClient {
+        return createSupabaseClient(
+            supabaseUrl = cleanUrl,
+            supabaseKey = cleanKey
+        ) {
+            requestTimeout = DEFAULT_REQUEST_TIMEOUT_MS.milliseconds
+            defaultSerializer = KotlinXSerializer(supabaseJson)
+            if (httpEngineFactory != null) {
+                httpEngine = httpEngineFactory.invoke()
+            }
+            install(Postgrest)
+            install(Storage) {
+                transferTimeout = STORAGE_REQUEST_TIMEOUT_MS.milliseconds
+            }
+            httpConfig {
+                install(HttpTimeout) {
+                    connectTimeoutMillis = CONNECT_TIMEOUT_MS
+                    socketTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
+                }
+            }
+        }
+    }
+
+    private suspend fun closeClientSafely(client: SupabaseClient) {
+        try {
+            client.close()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    private suspend fun <T> withClient(
+        url: String,
         key: String,
+        block: suspend (SupabaseClient) -> T
+    ): T {
+        val (cleanUrl, cleanKey) = validateCredentials(url, key)
+
+        var clientToCloseBeforeBlock: SupabaseClient? = null
+        val entry: ManagedClient = clientMutex.withLock {
+            val existing = currentClient
+            if (existing != null && existing.url == cleanUrl && existing.key == cleanKey) {
+                existing.activeRequests++
+                existing
+            } else {
+                val newSupabaseClient = buildSupabaseClient(cleanUrl, cleanKey)
+                if (existing != null) {
+                    existing.retired = true
+                    if (existing.activeRequests == 0 && !existing.closed) {
+                        existing.closed = true
+                        clientToCloseBeforeBlock = existing.client
+                    }
+                }
+                val created = ManagedClient(
+                    url = cleanUrl,
+                    key = cleanKey,
+                    client = newSupabaseClient,
+                    activeRequests = 1
+                )
+                currentClient = created
+                created
+            }
+        }
+
+        return try {
+            if (clientToCloseBeforeBlock != null) {
+                withContext(NonCancellable) {
+                    closeClientSafely(clientToCloseBeforeBlock)
+                }
+            }
+            block(entry.client)
+        } finally {
+            withContext(NonCancellable) {
+                var clientToCloseAfterBlock: SupabaseClient? = null
+                clientMutex.withLock {
+                    entry.activeRequests = (entry.activeRequests - 1).coerceAtLeast(0)
+                    if (entry.retired && entry.activeRequests == 0 && !entry.closed) {
+                        entry.closed = true
+                        clientToCloseAfterBlock = entry.client
+                    }
+                }
+                if (clientToCloseAfterBlock != null) {
+                    closeClientSafely(clientToCloseAfterBlock)
+                }
+            }
+        }
+    }
+
+    private suspend inline fun <T> executeWithClient(
+        url: String,
+        key: String,
+        contextMessage: String? = null,
+        crossinline block: suspend (SupabaseClient) -> T
+    ): Result<T> = withContext(Dispatchers.IO) {
+        try {
+            val result = withClient(url, key) { client ->
+                block(client)
+            }
+            Result.success(result)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RestException) {
+            val rawBody = runCatching { e.response.bodyAsText() }.getOrDefault("")
+            Result.failure(formatRestException(e, rawBody, contextMessage))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun formatRestException(
+        e: RestException,
+        rawBody: String,
+        contextMessage: String? = null
+    ): Exception {
+        val statusCode = e.statusCode.takeIf { it > 0 } ?: e.response.status.value
+        val parts = buildList {
+            if (!contextMessage.isNullOrBlank()) add(contextMessage)
+            add("HTTP $statusCode")
+            if (e is PostgrestRestException) {
+                val msg = e.error.takeIf { it.isNotBlank() && it != "Unknown error" }
+                if (msg != null) add(msg)
+                e.code?.takeIf { it.isNotBlank() }?.let { add("code=$it") }
+                e.details?.let { add("details=$it") }
+                e.hint?.takeIf { it.isNotBlank() }?.let { add("hint=$it") }
+                if (e.error == "Unknown error" && rawBody.isNotBlank()) add(rawBody)
+            } else {
+                val err = e.error.takeIf { it.isNotBlank() && it != "Unknown error" }
+                if (err != null) add(err)
+                val desc = e.description?.takeIf { it.isNotBlank() }
+                if (desc != null) add(desc)
+                if ((e.error == "Unknown error" || desc == null) && rawBody.isNotBlank()) {
+                    add(rawBody)
+                }
+            }
+        }
+        return Exception(parts.joinToString(" | "), e)
+    }
+
+    private fun normalizeStoragePath(storagePath: String): String {
+        val cleanPath = storagePath.trim().trimStart('/')
+        val segments = cleanPath.split('/').filter { it.isNotEmpty() }
+        if (cleanPath.isBlank() || segments.isEmpty()) {
+            throw IllegalArgumentException("Ruta de almacenamiento inválida")
+        }
+        return segments.joinToString("/")
+    }
+
+    private fun isStorageObjectNotFound(e: RestException, rawBody: String): Boolean {
+        val statusCode = e.statusCode.takeIf { it > 0 } ?: e.response.status.value
+        if (statusCode == HttpStatusCode.NotFound.value || e.response.status == HttpStatusCode.NotFound) {
+            return true
+        }
+        if (statusCode == HttpStatusCode.BadRequest.value || e.response.status == HttpStatusCode.BadRequest) {
+            val combinedText = listOfNotNull(e.error, e.description, e.message, rawBody)
+                .joinToString("\n")
+            return isStorageObjectNotFoundBody(combinedText)
+        }
+        return false
+    }
+
+    private fun isStorageObjectNotFoundBody(body: String): Boolean {
+        return body.isNotBlank() && (
+            body.contains("Object not found", ignoreCase = true) ||
+                body.contains("not_found", ignoreCase = true) ||
+                body.contains("NoSuchKey", ignoreCase = true) ||
+                body.contains("\"statusCode\":\"404\"") ||
+                body.contains("\"statusCode\": \"404\"")
+            )
+    }
+
+    private suspend inline fun <reified T> fetchAllPaged(
+        client: SupabaseClient,
         table: String,
-        queryString: String,
-        pageSize: Int = 1000
+        timestampColumn: String,
+        sinceTimestamp: Long,
+        pageSize: Int = PAGE_SIZE
     ): List<T> {
         val allResults = mutableListOf<T>()
-        var offset = 0
+        var offset = 0L
 
         while (true) {
-            val endpoint = if (queryString.isNotBlank()) {
-                "$cleanUrl/rest/v1/$table?$queryString&limit=$pageSize&offset=$offset"
-            } else {
-                "$cleanUrl/rest/v1/$table?limit=$pageSize&offset=$offset"
-            }
-            val response: HttpResponse = httpClient.get(endpoint) {
-                header("apikey", key.trim())
-                header("Authorization", "Bearer ${key.trim()}")
-                header("Accept", "application/json")
-            }
-            if (response.status.value !in 200..299) {
-                throw Exception("Error HTTP ${response.status.value} al descargar $table: ${response.status.description}")
-            }
-            val page: List<T> = response.body()
+            val page = client.from(table).select {
+                if (sinceTimestamp > 0L) {
+                    filter {
+                        gt(timestampColumn, sinceTimestamp)
+                    }
+                }
+                order(column = timestampColumn, order = Order.ASCENDING)
+                order(column = "id", order = Order.ASCENDING)
+                range(from = offset, to = offset + pageSize - 1)
+            }.decodeList<T>()
+
             if (page.isEmpty()) {
                 break
             }
@@ -169,46 +365,39 @@ class SupabaseRemoteDataSourceImpl(
         return allResults
     }
 
-    private suspend inline fun <reified T> pushInChunks(
-        cleanUrl: String,
-        key: String,
+    private suspend inline fun <reified T : Any> pushInChunks(
+        client: SupabaseClient,
         table: String,
         items: List<T>,
-        chunkSize: Int = 500
+        chunkSize: Int = UPSERT_CHUNK_SIZE
     ) {
         for (chunk in items.chunked(chunkSize)) {
-            val response = httpClient.post("$cleanUrl/rest/v1/$table") {
-                header("apikey", key.trim())
-                header("Authorization", "Bearer ${key.trim()}")
-                header("Prefer", "resolution=merge-duplicates")
-                contentType(ContentType.Application.Json)
-                setBody(chunk)
-            }
-            if (response.status.value !in 200..299) {
-                val errorDetail = try { response.bodyAsText() } catch (_: Exception) { "" }
-                throw Exception("Error HTTP ${response.status.value} al subir datos a $table: ${response.status.description} ($errorDetail)")
-            }
+            client.from(table).upsert(chunk)
         }
     }
 
     override suspend fun testConnection(url: String, key: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        var client: SupabaseClient? = null
         try {
-            val cleanUrl = normalizeUrl(url)
-            if (cleanUrl.isBlank() || key.isBlank()) {
-                return@withContext Result.failure(IllegalArgumentException("URL o API Key vacías"))
+            val (cleanUrl, cleanKey) = validateCredentials(url, key)
+            client = buildSupabaseClient(cleanUrl, cleanKey)
+            client.from("products").select {
+                limit(1)
             }
-            val response: HttpResponse = httpClient.get("$cleanUrl/rest/v1/products?limit=1") {
-                header("apikey", key.trim())
-                header("Authorization", "Bearer ${key.trim()}")
-                header("Accept", "application/json")
-            }
-            if (response.status == HttpStatusCode.OK || response.status == HttpStatusCode.PartialContent) {
-                Result.success(true)
-            } else {
-                Result.failure(Exception("Error de conexión: HTTP ${response.status.value}"))
-            }
+            Result.success(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RestException) {
+            val rawBody = runCatching { e.response.bodyAsText() }.getOrDefault("")
+            Result.failure(formatRestException(e, rawBody, "Error de conexión"))
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            if (client != null) {
+                withContext(NonCancellable) {
+                    closeClientSafely(client)
+                }
+            }
         }
     }
 
@@ -216,14 +405,10 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         products: List<ProductDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (products.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, "products", products)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (products.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a products") { client ->
+            pushInChunks(client, "products", products)
         }
     }
 
@@ -231,29 +416,18 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<ProductDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("updated_at", sinceTimestamp)
-            val list: List<ProductDto> = fetchAllPaged(cleanUrl, key, "products", query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<ProductDto>> = executeWithClient(url, key, "Error al descargar products") { client ->
+        fetchAllPaged(client, "products", "updated_at", sinceTimestamp)
     }
 
     override suspend fun pushCustomers(
         url: String,
         key: String,
         customers: List<CustomerDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (customers.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, "customers", customers)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (customers.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a customers") { client ->
+            pushInChunks(client, "customers", customers)
         }
     }
 
@@ -261,29 +435,18 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<CustomerDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("updated_at", sinceTimestamp)
-            val list: List<CustomerDto> = fetchAllPaged(cleanUrl, key, "customers", query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<CustomerDto>> = executeWithClient(url, key, "Error al descargar customers") { client ->
+        fetchAllPaged(client, "customers", "updated_at", sinceTimestamp)
     }
 
     override suspend fun pushCustomerPayments(
         url: String,
         key: String,
         payments: List<CustomerPaymentDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (payments.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, "customer_payments", payments)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (payments.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a customer_payments") { client ->
+            pushInChunks(client, "customer_payments", payments)
         }
     }
 
@@ -291,29 +454,18 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<CustomerPaymentDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("created_at", sinceTimestamp)
-            val list: List<CustomerPaymentDto> = fetchAllPaged(cleanUrl, key, "customer_payments", query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<CustomerPaymentDto>> = executeWithClient(url, key, "Error al descargar customer_payments") { client ->
+        fetchAllPaged(client, "customer_payments", "created_at", sinceTimestamp)
     }
 
     override suspend fun pushCashiers(
         url: String,
         key: String,
         cashiers: List<CashierDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (cashiers.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, "cashiers", cashiers)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (cashiers.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a cashiers") { client ->
+            pushInChunks(client, "cashiers", cashiers)
         }
     }
 
@@ -321,29 +473,18 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<CashierDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("updated_at", sinceTimestamp)
-            val list: List<CashierDto> = fetchAllPaged(cleanUrl, key, "cashiers", query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<CashierDto>> = executeWithClient(url, key, "Error al descargar cashiers") { client ->
+        fetchAllPaged(client, "cashiers", "updated_at", sinceTimestamp)
     }
 
     override suspend fun pushShifts(
         url: String,
         key: String,
         shifts: List<ShiftDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (shifts.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, "shifts", shifts)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (shifts.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a shifts") { client ->
+            pushInChunks(client, "shifts", shifts)
         }
     }
 
@@ -351,29 +492,18 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<ShiftDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("updated_at", sinceTimestamp)
-            val list: List<ShiftDto> = fetchAllPaged(cleanUrl, key, "shifts", query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<ShiftDto>> = executeWithClient(url, key, "Error al descargar shifts") { client ->
+        fetchAllPaged(client, "shifts", "updated_at", sinceTimestamp)
     }
 
     override suspend fun pushCashMovements(
         url: String,
         key: String,
         movements: List<CashMovementDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (movements.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, "cash_movements", movements)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (movements.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a cash_movements") { client ->
+            pushInChunks(client, "cash_movements", movements)
         }
     }
 
@@ -381,29 +511,18 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<CashMovementDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("created_at", sinceTimestamp)
-            val list: List<CashMovementDto> = fetchAllPaged(cleanUrl, key, "cash_movements", query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<CashMovementDto>> = executeWithClient(url, key, "Error al descargar cash_movements") { client ->
+        fetchAllPaged(client, "cash_movements", "created_at", sinceTimestamp)
     }
 
     override suspend fun pushSales(
         url: String,
         key: String,
         sales: List<SaleDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (sales.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, "sales", sales)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (sales.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a sales") { client ->
+            pushInChunks(client, "sales", sales)
         }
     }
 
@@ -411,29 +530,18 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<SaleDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("updated_at", sinceTimestamp)
-            val list: List<SaleDto> = fetchAllPaged(cleanUrl, key, "sales", query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<SaleDto>> = executeWithClient(url, key, "Error al descargar sales") { client ->
+        fetchAllPaged(client, "sales", "updated_at", sinceTimestamp)
     }
 
     override suspend fun pushSaleItems(
         url: String,
         key: String,
         items: List<SaleItemDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (items.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, "sale_items", items)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (items.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a sale_items") { client ->
+            pushInChunks(client, "sale_items", items)
         }
     }
 
@@ -441,29 +549,18 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<SaleItemDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("created_at", sinceTimestamp)
-            val list: List<SaleItemDto> = fetchAllPaged(cleanUrl, key, "sale_items", query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<SaleItemDto>> = executeWithClient(url, key, "Error al descargar sale_items") { client ->
+        fetchAllPaged(client, "sale_items", "created_at", sinceTimestamp)
     }
 
     override suspend fun pushAguinaldos(
         url: String,
         key: String,
         aguinaldos: List<AguinaldoDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (aguinaldos.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, "aguinaldos", aguinaldos)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (aguinaldos.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a aguinaldos") { client ->
+            pushInChunks(client, "aguinaldos", aguinaldos)
         }
     }
 
@@ -471,29 +568,18 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<AguinaldoDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("updated_at", sinceTimestamp)
-            val list: List<AguinaldoDto> = fetchAllPaged(cleanUrl, key, "aguinaldos", query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<AguinaldoDto>> = executeWithClient(url, key, "Error al descargar aguinaldos") { client ->
+        fetchAllPaged(client, "aguinaldos", "updated_at", sinceTimestamp)
     }
 
     override suspend fun pushAguinaldoItems(
         url: String,
         key: String,
         items: List<AguinaldoItemDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (items.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, "aguinaldo_items", items)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (items.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a aguinaldo_items") { client ->
+            pushInChunks(client, "aguinaldo_items", items)
         }
     }
 
@@ -501,29 +587,18 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<AguinaldoItemDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("updated_at", sinceTimestamp)
-            val list: List<AguinaldoItemDto> = fetchAllPaged(cleanUrl, key, "aguinaldo_items", query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<AguinaldoItemDto>> = executeWithClient(url, key, "Error al descargar aguinaldo_items") { client ->
+        fetchAllPaged(client, "aguinaldo_items", "updated_at", sinceTimestamp)
     }
 
     override suspend fun pushAguinaldoPictures(
         url: String,
         key: String,
         pictures: List<AguinaldoPictureDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (pictures.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, AGUINALDO_PICTURES_TABLE, pictures)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (pictures.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a $AGUINALDO_PICTURES_TABLE") { client ->
+            pushInChunks(client, AGUINALDO_PICTURES_TABLE, pictures)
         }
     }
 
@@ -531,15 +606,8 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<AguinaldoPictureDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("updated_at", sinceTimestamp)
-            val list: List<AguinaldoPictureDto> = fetchAllPaged(cleanUrl, key, AGUINALDO_PICTURES_TABLE, query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<AguinaldoPictureDto>> = executeWithClient(url, key, "Error al descargar $AGUINALDO_PICTURES_TABLE") { client ->
+        fetchAllPaged(client, AGUINALDO_PICTURES_TABLE, "updated_at", sinceTimestamp)
     }
 
     override suspend fun uploadAguinaldoPictureObject(
@@ -548,45 +616,24 @@ class SupabaseRemoteDataSourceImpl(
         storagePath: String,
         bytes: ByteArray,
         mimeType: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val cleanKey = key.trim()
-            val cleanPath = storagePath.trim().trimStart('/')
-            if (cleanUrl.isBlank() || cleanKey.isBlank() || cleanPath.isBlank()) {
-                return@withContext Result.failure(IllegalArgumentException("Parámetros inválidos para subir imagen de aguinaldo"))
-            }
-            val parsedContentType = try {
-                ContentType.parse(mimeType)
-            } catch (_: Exception) {
-                ContentType.Image.JPEG
-            }
-            val segments = cleanPath.split('/').filter { it.isNotEmpty() }
-            if (segments.isEmpty()) {
-                return@withContext Result.failure(IllegalArgumentException("Ruta de almacenamiento inválida"))
-            }
-            val response = httpClient.post {
-                url {
-                    takeFrom(cleanUrl)
-                    appendPathSegments(listOf("storage", "v1", "object", AGUINALDO_PICTURES_BUCKET) + segments)
-                }
-                header("apikey", cleanKey)
-                header("Authorization", "Bearer $cleanKey")
-                header("x-upsert", "true")
-                timeout {
-                    requestTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
-                    socketTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
-                }
-                setBody(ByteArrayContent(bytes, parsedContentType))
-            }
-            if (response.status.value in 200..299) {
-                Result.success(Unit)
-            } else {
-                val errorDetail = try { response.bodyAsText() } catch (_: Exception) { "" }
-                Result.failure(Exception("Error HTTP ${response.status.value} al subir imagen ($cleanPath): ${response.status.description} ($errorDetail)"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (bytes.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Los bytes de la imagen están vacíos"))
+        }
+        val cleanPath = runCatching { normalizeStoragePath(storagePath) }.getOrElse {
+            return Result.failure(it)
+        }
+        val parsedContentType = if (mimeType.isBlank()) {
+            ContentType.Image.JPEG
+        } else {
+            runCatching { ContentType.parse(mimeType) }.getOrDefault(ContentType.Image.JPEG)
+        }
+
+        return executeWithClient(url, key, "Error al subir imagen ($cleanPath)") { client ->
+            client.storage.from(AGUINALDO_PICTURES_BUCKET).upload(path = cleanPath, data = bytes) {
+                upsert = true
+                contentType = parsedContentType
+            }.let { }
         }
     }
 
@@ -594,38 +641,12 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         storagePath: String
-    ): Result<ByteArray> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val cleanKey = key.trim()
-            val cleanPath = storagePath.trim().trimStart('/')
-            if (cleanUrl.isBlank() || cleanKey.isBlank() || cleanPath.isBlank()) {
-                return@withContext Result.failure(IllegalArgumentException("Parámetros inválidos para descargar imagen de aguinaldo"))
-            }
-            val segments = cleanPath.split('/').filter { it.isNotEmpty() }
-            if (segments.isEmpty()) {
-                return@withContext Result.failure(IllegalArgumentException("Ruta de almacenamiento inválida"))
-            }
-            val response = httpClient.get {
-                url {
-                    takeFrom(cleanUrl)
-                    appendPathSegments(listOf("storage", "v1", "object", AGUINALDO_PICTURES_BUCKET) + segments)
-                }
-                header("apikey", cleanKey)
-                header("Authorization", "Bearer $cleanKey")
-                timeout {
-                    requestTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
-                    socketTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
-                }
-            }
-            if (response.status.value in 200..299) {
-                Result.success(response.body<ByteArray>())
-            } else {
-                val errorDetail = try { response.bodyAsText() } catch (_: Exception) { "" }
-                Result.failure(Exception("Error HTTP ${response.status.value} al descargar imagen ($cleanPath): ${response.status.description} ($errorDetail)"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<ByteArray> {
+        val cleanPath = runCatching { normalizeStoragePath(storagePath) }.getOrElse {
+            return Result.failure(it)
+        }
+        return executeWithClient(url, key, "Error al descargar imagen ($cleanPath)") { client ->
+            client.storage.from(AGUINALDO_PICTURES_BUCKET).downloadAuthenticated(path = cleanPath)
         }
     }
 
@@ -635,168 +656,95 @@ class SupabaseRemoteDataSourceImpl(
         storagePath: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val cleanUrl = normalizeUrl(url)
-            val cleanKey = key.trim()
-            val cleanPath = storagePath.trim().trimStart('/')
-            if (cleanUrl.isBlank() || cleanKey.isBlank() || cleanPath.isBlank()) {
-                return@withContext Result.failure(IllegalArgumentException("Parámetros inválidos para eliminar imagen de aguinaldo"))
+            val cleanPath = normalizeStoragePath(storagePath)
+            withClient(url, key) { client ->
+                client.storage.from(AGUINALDO_PICTURES_BUCKET).delete(listOf(cleanPath))
             }
-            val segments = cleanPath.split('/').filter { it.isNotEmpty() }
-            if (segments.isEmpty()) {
-                return@withContext Result.failure(IllegalArgumentException("Ruta de almacenamiento inválida"))
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RestException) {
+            val rawBody = runCatching { e.response.bodyAsText() }.getOrDefault("")
+            if (isStorageObjectNotFound(e, rawBody)) {
+                Result.success(Unit)
+            } else {
+                Result.failure(
+                    formatRestException(
+                        e,
+                        rawBody,
+                        "Error al eliminar imagen ($storagePath)"
+                    )
+                )
             }
-            val response = httpClient.delete {
-                url {
-                    takeFrom(cleanUrl)
-                    appendPathSegments(listOf("storage", "v1", "object", AGUINALDO_PICTURES_BUCKET) + segments)
-                }
-                header("apikey", cleanKey)
-                header("Authorization", "Bearer $cleanKey")
-                timeout {
-                    requestTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
-                    socketTimeoutMillis = STORAGE_REQUEST_TIMEOUT_MS
-                }
-            }
-            if (response.status.value in 200..299 || response.status == HttpStatusCode.NotFound) {
-                return@withContext Result.success(Unit)
-            }
-            val errorDetail = try { response.bodyAsText() } catch (_: Exception) { "" }
-            if (response.status == HttpStatusCode.BadRequest && isStorageObjectNotFoundBody(errorDetail)) {
-                return@withContext Result.success(Unit)
-            }
-            Result.failure(Exception("Error HTTP ${response.status.value} al eliminar imagen ($cleanPath): ${response.status.description} ($errorDetail)"))
         } catch (e: Exception) {
             Result.failure(e)
         }
-    }
-
-    private fun isStorageObjectNotFoundBody(body: String): Boolean {
-        return body.isNotBlank() && (body.contains("Object not found", ignoreCase = true) ||
-                body.contains("\"statusCode\":\"404\"") ||
-                body.contains("\"statusCode\": \"404\""))
     }
 
     override suspend fun pushStoreSettings(
         url: String,
         key: String,
         settings: StoreSettingsDto
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val response = httpClient.post("$cleanUrl/rest/v1/store_settings") {
-                header("apikey", key.trim())
-                header("Authorization", "Bearer ${key.trim()}")
-                header("Prefer", "resolution=merge-duplicates")
-                contentType(ContentType.Application.Json)
-                setBody(settings)
-            }
-            if (response.status.value in 200..299) {
-                Result.success(Unit)
-            } else {
-                Result.failure(Exception("Fallo al sincronizar ajustes de negocio: HTTP ${response.status.value}"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<Unit> = executeWithClient(url, key, "Fallo al sincronizar ajustes de negocio") { client ->
+        client.from("store_settings").upsert(settings).let { }
     }
 
     override suspend fun pullStoreSettings(
         url: String,
         key: String
-    ): Result<StoreSettingsDto?> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val response = httpClient.get("$cleanUrl/rest/v1/store_settings?id=eq.default&limit=1") {
-                header("apikey", key.trim())
-                header("Authorization", "Bearer ${key.trim()}")
-                header("Accept", "application/json")
+    ): Result<StoreSettingsDto?> = executeWithClient(url, key, "Fallo al descargar ajustes de negocio") { client ->
+        client.from("store_settings").select {
+            filter {
+                eq("id", "default")
             }
-            if (response.status.value in 200..299) {
-                val list: List<StoreSettingsDto> = response.body()
-                Result.success(list.firstOrNull())
-            } else {
-                Result.failure(Exception("Fallo al descargar ajustes de negocio: HTTP ${response.status.value}"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+            limit(1)
+        }.decodeList<StoreSettingsDto>().firstOrNull()
     }
 
     override suspend fun deleteRemoteProduct(
         url: String,
         key: String,
         id: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val response = httpClient.delete("$cleanUrl/rest/v1/products?id=eq.$id") {
-                header("apikey", key.trim())
-                header("Authorization", "Bearer ${key.trim()}")
+    ): Result<Unit> = executeWithClient(url, key, "Error al borrar producto remoto") { client ->
+        client.from("products").delete {
+            filter {
+                eq("id", id)
             }
-            if (response.status.value in 200..299) {
-                Result.success(Unit)
-            } else {
-                Result.failure(Exception("Error al borrar producto remoto: HTTP ${response.status.value}"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        }.let { }
     }
 
     override suspend fun deleteRemoteCustomer(
         url: String,
         key: String,
         id: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val response = httpClient.delete("$cleanUrl/rest/v1/customers?id=eq.$id") {
-                header("apikey", key.trim())
-                header("Authorization", "Bearer ${key.trim()}")
+    ): Result<Unit> = executeWithClient(url, key, "Error al borrar cliente remoto") { client ->
+        client.from("customers").delete {
+            filter {
+                eq("id", id)
             }
-            if (response.status.value in 200..299) {
-                Result.success(Unit)
-            } else {
-                Result.failure(Exception("Error al borrar cliente remoto: HTTP ${response.status.value}"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        }.let { }
     }
 
     override suspend fun deleteRemoteCustomerPayment(
         url: String,
         key: String,
         id: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val response = httpClient.delete("$cleanUrl/rest/v1/customer_payments?id=eq.$id") {
-                header("apikey", key.trim())
-                header("Authorization", "Bearer ${key.trim()}")
+    ): Result<Unit> = executeWithClient(url, key, "Error al borrar abono remoto") { client ->
+        client.from("customer_payments").delete {
+            filter {
+                eq("id", id)
             }
-            if (response.status.value in 200..299) {
-                Result.success(Unit)
-            } else {
-                Result.failure(Exception("Error al borrar abono remoto: HTTP ${response.status.value}"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        }.let { }
     }
 
     override suspend fun pushDeletedRecords(
         url: String,
         key: String,
         records: List<DeletedRecordDto>
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (records.isEmpty()) return@withContext Result.success(Unit)
-        try {
-            val cleanUrl = normalizeUrl(url)
-            pushInChunks(cleanUrl, key, "deleted_records", records)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    ): Result<Unit> {
+        if (records.isEmpty()) return Result.success(Unit)
+        return executeWithClient(url, key, "Error al subir datos a deleted_records") { client ->
+            pushInChunks(client, "deleted_records", records)
         }
     }
 
@@ -804,44 +752,18 @@ class SupabaseRemoteDataSourceImpl(
         url: String,
         key: String,
         sinceTimestamp: Long
-    ): Result<List<DeletedRecordDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            val query = buildIncrementalOrderQuery("deleted_at", sinceTimestamp)
-            val list: List<DeletedRecordDto> = fetchAllPaged(cleanUrl, key, "deleted_records", query)
-            Result.success(list)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<DeletedRecordDto>> = executeWithClient(url, key, "Error al descargar deleted_records") { client ->
+        fetchAllPaged(client, "deleted_records", "deleted_at", sinceTimestamp)
     }
 
     override suspend fun fetchRemoteAuditLogs(
         url: String,
         key: String,
         limit: Int
-    ): Result<List<RemoteAuditLogDto>> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = normalizeUrl(url)
-            if (cleanUrl.isBlank() || key.isBlank()) {
-                return@withContext Result.failure(IllegalArgumentException("Credenciales no configuradas"))
-            }
-            val response: HttpResponse = httpClient.get("$cleanUrl/rest/v1/remote_audit_logs") {
-                header("apikey", key.trim())
-                header("Authorization", "Bearer ${key.trim()}")
-                header("Accept", "application/json")
-                parameter("select", "*")
-                parameter("order", "created_at.desc")
-                parameter("limit", limit)
-            }
-            if (response.status == HttpStatusCode.OK) {
-                val list: List<RemoteAuditLogDto> = response.body()
-                Result.success(list)
-            } else {
-                val errorDetail = try { response.bodyAsText() } catch (_: Exception) { "" }
-                Result.failure(Exception("HTTP ${response.status.value}: $errorDetail"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<List<RemoteAuditLogDto>> = executeWithClient(url, key) { client ->
+        client.from("remote_audit_logs").select {
+            order(column = "created_at", order = Order.DESCENDING)
+            limit(limit.toLong())
+        }.decodeList<RemoteAuditLogDto>()
     }
 }

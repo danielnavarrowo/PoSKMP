@@ -29,6 +29,7 @@ import com.dnavarro.poskmp.util.isAndroid
 import com.dnavarro.poskmp.util.matchesBarcode
 import com.dnavarro.poskmp.util.normalizeBarcode
 import com.dnavarro.poskmp.util.parseBarcodes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1134,6 +1135,8 @@ class SyncRepositoryImpl(
                 for ((storagePath, localPath) in filesToDeleteAfterCommit) {
                     try {
                         pictureFileStore.deletePicture(storagePath, localPath)
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {}
                 }
             }
@@ -1442,11 +1445,20 @@ class SyncRepositoryImpl(
                 )
                 Result.success(report)
             }
+        } catch (e: CancellationException) {
+            if (_syncState.value == SyncStateEnum.SYNCING) {
+                _syncState.value = SyncStateEnum.IDLE
+            }
+            throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Error desconocido durante la sincronización"
             _lastError.value = msg
             _syncState.value = SyncStateEnum.ERROR
             Result.failure(e)
+        } finally {
+            if (_syncState.value == SyncStateEnum.SYNCING) {
+                _syncState.value = SyncStateEnum.IDLE
+            }
         }
         }
     }

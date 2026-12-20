@@ -1,6 +1,8 @@
 package com.dnavarro.poskmp.data.sync
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.dnavarro.poskmp.data.source.remote.SupabaseRemoteDataSource
+import com.dnavarro.poskmp.data.source.remote.SupabaseRemoteDataSourceImpl
 import com.dnavarro.poskmp.data.source.remote.dto.CashierDto
 import com.dnavarro.poskmp.data.source.remote.dto.ProductDto
 import com.dnavarro.poskmp.data.source.remote.dto.SaleDto
@@ -9,15 +11,33 @@ import com.dnavarro.poskmp.data.source.remote.dto.ShiftDto
 import com.dnavarro.poskmp.db.AppDatabase
 import com.dnavarro.poskmp.db.DatabaseMigrator
 import com.dnavarro.poskmp.domain.model.DeviceRole
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 class SyncPipelineIntegrationTest {
 
@@ -895,5 +915,183 @@ class SyncPipelineIntegrationTest {
         assertNotNull(cashier)
         assertEquals(0L, cashier.activo, "Cashier should be deactivated upon receiving CASHIER tombstone")
         assertEquals("SYNCED", cashier.sync_state)
+    }
+
+    // =========================================================================
+    // 7. CANCELLATION RECOVERY & REAL 23505 CONFLICT RECOVERY
+    // =========================================================================
+
+    @Test
+    fun testSyncAll_cancellationMidFlightResetsSyncStateToIdle_andAllowsSubsequentSync(): Unit = runBlocking {
+        val pullStarted = CompletableDeferred<Unit>()
+        val holdPullForever = CompletableDeferred<Unit>()
+        val pullCalls = AtomicInteger(0)
+
+        fakeRemoteDataSource.remoteProducts["prod-post-cancel"] = ProductDto(
+            id = "prod-post-cancel",
+            codigos = "[\"999000\"]",
+            nombre = "Producto Post Cancelacion",
+            precio = 15.0,
+            costo = 10.0,
+            createdAt = 1000L,
+            updatedAt = 5000L
+        )
+
+        val cancellableRemote = object : SupabaseRemoteDataSource by fakeRemoteDataSource {
+            override suspend fun pullProducts(
+                url: String,
+                key: String,
+                sinceTimestamp: Long
+            ): Result<List<ProductDto>> {
+                if (pullCalls.incrementAndGet() == 1) {
+                    pullStarted.complete(Unit)
+                    holdPullForever.await()
+                }
+                return fakeRemoteDataSource.pullProducts(url, key, sinceTimestamp)
+            }
+        }
+
+        val repo = SyncRepositoryImpl(
+            database = database,
+            remoteDataSource = cancellableRemote,
+            settingsRepository = settingsRepository
+        )
+
+        val syncJob = async {
+            repo.syncAll(force = true, isManual = true)
+        }
+        withTimeout(2_000L.milliseconds) { pullStarted.await() }
+        assertEquals(SyncStateEnum.SYNCING, repo.syncState.value)
+
+        syncJob.cancel()
+        assertFailsWith<CancellationException> {
+            syncJob.await()
+        }
+
+        assertEquals(
+            SyncStateEnum.IDLE,
+            repo.syncState.value,
+            "syncState must reset to IDLE after mid-flight cancellation"
+        )
+
+        // Subsequent sync must execute cleanly without being throttled or bricked
+        val followUp = repo.syncAll(force = true, isManual = true)
+        assertTrue(followUp.isSuccess, "Follow-up sync failed: ${followUp.exceptionOrNull()}")
+        val report = followUp.getOrThrow()
+        assertFalse(report.isThrottled, "Follow-up sync must not be throttled")
+        assertTrue(report.success)
+        assertEquals(SyncStateEnum.SUCCESS, repo.syncState.value)
+
+        val pulled = database.appDatabaseQueries.selectProductById("prod-post-cancel").executeAsOneOrNull()
+        assertNotNull(pulled, "Follow-up sync must pull remote products after cancellation")
+    }
+
+    @Test
+    fun testSyncAll_endToEndWithRealSupabaseRemoteDataSource_recoversFrom23505Conflict(): Unit = runBlocking {
+        val queries = database.appDatabaseQueries
+        queries.insertProduct(
+            id = "prod-local-dup",
+            codigos = "[\"75010001\"]",
+            nombre = "Coca Cola 600ml",
+            precio = 20.0,
+            costo = 14.0,
+            categoria = "Bebidas",
+            activo = 1L,
+            por_peso = 0L,
+            precio_mayoreo = 18.0,
+            es_favorito = 0L,
+            piezas = 1.0,
+            precio_delivery = 22.0,
+            created_at = 1000L,
+            updated_at = 2000L,
+            sync_state = "PENDING_INSERT"
+        )
+        queries.insertProductBarcode(barcode = "75010001", product_id = "prod-local-dup")
+
+        val remoteWinner = ProductDto(
+            id = "prod-remote-winner",
+            codigos = "[\"75010001\"]",
+            nombre = "Coca Cola 600ml",
+            precio = 19.0,
+            costo = 13.0,
+            categoria = "Bebidas",
+            createdAt = 900L,
+            updatedAt = 1500L
+        )
+
+        val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+        val productGetCalls = AtomicInteger(0)
+        val productPostCalls = AtomicInteger(0)
+        val retriedPushedNames = mutableListOf<String>()
+
+        val realRemote = SupabaseRemoteDataSourceImpl(
+            httpEngineFactory = {
+                MockEngine { request ->
+                    val path = request.url.encodedPath
+                    val offset = request.url.parameters["offset"]?.toIntOrNull() ?: 0
+                    when (request.method) {
+                        HttpMethod.Get if path == "/rest/v1/products" -> {
+                            val callIndex = productGetCalls.incrementAndGet()
+                            val body = if (offset == 0 && callIndex >= 2) {
+                                // First pre-pull sees empty catalog; full pull after 23505 discovers concurrent winner
+                                json.encodeToString(listOf(remoteWinner))
+                            } else {
+                                "[]"
+                            }
+                            respond(
+                                content = body,
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                            )
+                        }
+                        HttpMethod.Post if path == "/rest/v1/products" -> {
+                            val attempt = productPostCalls.incrementAndGet()
+                            if (attempt == 1) {
+                                respond(
+                                    content = """{"code":"23505","details":"Key (nombre)=(Coca Cola 600ml) already exists.","hint":null,"message":"duplicate key value violates unique constraint \"uq_products_nombre\""}""",
+                                    status = HttpStatusCode.Conflict,
+                                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                                )
+                            } else {
+                                val pushed = json.decodeFromString<List<ProductDto>>(request.body.toByteArray().decodeToString())
+                                retriedPushedNames.addAll(pushed.map { it.nombre })
+                                respond(
+                                    content = "",
+                                    status = HttpStatusCode.Created,
+                                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                                )
+                            }
+                        }
+                        else -> respond(
+                            content = "[]",
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                        )
+                    }
+                }
+            }
+        )
+
+        val repo = SyncRepositoryImpl(
+            database = database,
+            remoteDataSource = realRemote,
+            settingsRepository = settingsRepository
+        )
+
+        val result = repo.syncAll(isManual = true, force = true)
+        assertTrue(result.isSuccess, "23505 recovery sync failed: ${result.exceptionOrNull()}")
+        assertEquals(SyncStateEnum.SUCCESS, repo.syncState.value)
+        assertEquals(2, productPostCalls.get(), "Expected initial conflicted push + disambiguated retry push")
+        assertTrue(retriedPushedNames.isNotEmpty())
+        assertTrue(retriedPushedNames.none { it == "Coca Cola 600ml" }, "Retried push must disambiguate conflicting name: $retriedPushedNames")
+
+        val localWinner = queries.selectProductById("prod-remote-winner").executeAsOneOrNull()
+        assertNotNull(localWinner)
+        assertEquals("Coca Cola 600ml", localWinner.nombre)
+
+        val localDisambiguated = queries.selectProductById("prod-local-dup").executeAsOneOrNull()
+        assertNotNull(localDisambiguated)
+        assertNotEquals("Coca Cola 600ml", localDisambiguated.nombre)
+        assertEquals("SYNCED", localDisambiguated.sync_state)
     }
 }

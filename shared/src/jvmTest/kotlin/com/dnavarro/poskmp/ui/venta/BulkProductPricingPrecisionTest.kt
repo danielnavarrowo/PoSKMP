@@ -99,8 +99,12 @@ class BulkProductPricingPrecisionTest {
             val item = CartItem(product = bolsa, quantity = qty, originalPrice = bolsa.precio)
             val uiState = VentaUiState(cartItems = listOf(item), roundTicketTotal = false)
 
-            assertEquals(preset, uiState.rawTotal, 0.0001, "Raw total for preset \$$preset must be exact")
-            assertEquals(preset, uiState.total, 0.0001, "Total for preset \$$preset must be exact")
+            assertEquals(preset, uiState.rawTotal, 0.0001,
+                $$"Raw total for preset $$$preset must be exact"
+            )
+            assertEquals(preset, uiState.total, 0.0001,
+                $$"Total for preset $$$preset must be exact"
+            )
 
             val subtotalText = (item.product.precio * item.quantity).toString().formatPrice()
             assertEquals(preset.formatPrice(), subtotalText, "Line subtotal formatted text must match preset")

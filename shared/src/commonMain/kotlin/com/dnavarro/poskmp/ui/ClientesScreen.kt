@@ -172,7 +172,6 @@ fun ClientesScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ClientesContent(
     state: ClientesUiState,
