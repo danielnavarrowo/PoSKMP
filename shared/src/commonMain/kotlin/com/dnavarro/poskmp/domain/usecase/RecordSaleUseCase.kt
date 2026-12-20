@@ -6,6 +6,7 @@ import com.dnavarro.poskmp.domain.model.Sale
 import com.dnavarro.poskmp.domain.model.SaleItem
 import com.dnavarro.poskmp.ui.CartItem
 import com.dnavarro.poskmp.ui.PriceTier
+import com.dnavarro.poskmp.util.MonetaryBounds
 import com.dnavarro.poskmp.util.currentTimeMillis
 import com.dnavarro.poskmp.util.generateUUID
 import com.dnavarro.poskmp.util.roundPrice
@@ -33,9 +34,27 @@ class RecordSaleUseCase(
     ): Long {
         if (cartItems.isEmpty()) return 0L
 
+        MonetaryBounds.validateMonetaryValue(pagoCon, "El pago recibido")?.let {
+            throw IllegalArgumentException(it)
+        }
+        MonetaryBounds.validateMonetaryValue(cambio, "El cambio")?.let {
+            throw IllegalArgumentException(it)
+        }
+        MonetaryBounds.validateMonetaryValue(montoEfectivo, "El monto en efectivo")?.let {
+            throw IllegalArgumentException(it)
+        }
+        MonetaryBounds.validateMonetaryValue(montoTarjeta, "El monto con tarjeta")?.let {
+            throw IllegalArgumentException(it)
+        }
+        MonetaryBounds.validateMonetaryValue(montoTransferencia, "El monto por transferencia")?.let {
+            throw IllegalArgumentException(it)
+        }
+        MonetaryBounds.validateMonetaryValue(montoCredito, "El monto a crédito")?.let {
+            throw IllegalArgumentException(it)
+        }
+
         val now = currentTimeMillis()
         val saleId = generateUUID()
-        val nextFolio = saleRepository.getNextFolio()
 
         // Si no se pasó shiftId explícito, obtener del turno activo
         val activeShift = if (shiftId == null && shiftRepository != null) {
@@ -117,6 +136,41 @@ class RecordSaleUseCase(
         val finalTotalOriginal = (totalOriginal * 100.0).roundToLong() / 100.0
         val finalTotalCosto = (totalCosto * 100.0).roundToLong() / 100.0
         val netProfit = ((finalTotal - finalTotalCosto) * 100.0).roundToLong() / 100.0
+
+        // Validate computed sale and item fields against Supabase numeric bounds before writing to SQLite.
+        val saleBoundChecks = listOf(
+            MonetaryBounds.validateMonetaryValue(finalTotal, "El total de la venta", maxAbsValue = MonetaryBounds.SUPABASE_NUMERIC_12_2_MAX),
+            MonetaryBounds.validateMonetaryValue(finalTotalOriginal, "El total original de la venta", maxAbsValue = MonetaryBounds.SUPABASE_NUMERIC_12_2_MAX),
+            MonetaryBounds.validateMonetaryValue(finalTotalCosto, "El costo total de la venta", maxAbsValue = MonetaryBounds.SUPABASE_NUMERIC_12_2_MAX),
+            MonetaryBounds.validateMonetaryValue(netProfit, "La ganancia de la venta", allowNegative = true, maxAbsValue = MonetaryBounds.SUPABASE_NUMERIC_12_2_MAX),
+            MonetaryBounds.validateMonetaryValue(finalCash, "El monto en efectivo"),
+            MonetaryBounds.validateMonetaryValue(finalCard, "El monto con tarjeta"),
+            MonetaryBounds.validateMonetaryValue(finalTransfer, "El monto por transferencia"),
+            MonetaryBounds.validateMonetaryValue(finalCredit, "El monto a crédito")
+        )
+        saleBoundChecks.firstOrNull { it != null }?.let { throw IllegalArgumentException(it) }
+
+        if (!MonetaryBounds.isWithinNumeric10_3(totalItemsCount) || totalItemsCount < 0.0) {
+            throw IllegalArgumentException("La cantidad total de artículos está fuera del rango permitido.")
+        }
+
+        for (item in saleItems) {
+            if (!MonetaryBounds.isWithinNumeric10_3(item.cantidad) || item.cantidad < 0.0) {
+                throw IllegalArgumentException("La cantidad de '${item.productNombre}' está fuera del rango permitido.")
+            }
+            listOf(
+                MonetaryBounds.validateMonetaryValue(item.precioUnitario, "El precio unitario de '${item.productNombre}'", allowNegative = true, maxAbsValue = MonetaryBounds.SUPABASE_NUMERIC_12_2_MAX),
+                MonetaryBounds.validateMonetaryValue(item.costoUnitario, "El costo unitario de '${item.productNombre}'", allowNegative = true, maxAbsValue = MonetaryBounds.SUPABASE_NUMERIC_12_2_MAX),
+                MonetaryBounds.validateMonetaryValue(item.subtotal, "El subtotal de '${item.productNombre}'", allowNegative = true, maxAbsValue = MonetaryBounds.SUPABASE_NUMERIC_12_2_MAX),
+                MonetaryBounds.validateMonetaryValue(item.ganancia, "La ganancia de '${item.productNombre}'", allowNegative = true, maxAbsValue = MonetaryBounds.SUPABASE_NUMERIC_12_2_MAX)
+            ).firstOrNull { it != null }?.let { throw IllegalArgumentException(it) }
+        }
+
+        if (metodoPago == "EFECTIVO" && pagoCon < finalTotal - 0.005) {
+            throw IllegalArgumentException("El efectivo recibido no puede ser menor al total de la venta.")
+        }
+
+        val nextFolio = saleRepository.getNextFolio()
 
         val sale = Sale(
             id = saleId,

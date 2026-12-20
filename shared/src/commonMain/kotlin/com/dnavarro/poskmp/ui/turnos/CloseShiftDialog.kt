@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.dnavarro.poskmp.domain.model.ShiftSummary
+import com.dnavarro.poskmp.util.MonetaryBounds
 import com.dnavarro.poskmp.util.formatEpochMillisToDateTime
 import com.dnavarro.poskmp.util.formatPrice
 import com.dnavarro.poskmp.util.isAndroid
@@ -65,6 +66,7 @@ import poskmp.shared.generated.resources.close_shift_dialog_title
 import poskmp.shared.generated.resources.close_shift_notes_label
 import poskmp.shared.generated.resources.close_shift_notes_placeholder
 import poskmp.shared.generated.resources.counted_cash_label
+import poskmp.shared.generated.resources.counted_cash_limit_error
 import poskmp.shared.generated.resources.difference_balanced
 import poskmp.shared.generated.resources.difference_shortage
 import poskmp.shared.generated.resources.difference_surplus
@@ -112,7 +114,8 @@ fun CloseShiftDialog(
     var notesText by remember { mutableStateOf("") }
 
     val countedCash = countedCashText.toDoubleOrNull()
-    val difference = if (countedCash != null) countedCash - expectedCash else null
+    val isCountedCashValid = countedCash != null && MonetaryBounds.isWithinMonetaryCap(countedCash)
+    val difference = if (isCountedCashValid) countedCash - expectedCash else null
 
     val countedCashFocusRequester = remember { FocusRequester() }
 
@@ -138,7 +141,7 @@ fun CloseShiftDialog(
                         .onPreviewKeyEvent { keyEvent ->
                             keyEvent.type == KeyEventType.KeyDown && when (keyEvent.key) {
                                 Key.Enter, Key.NumPadEnter -> {
-                                    if (countedCash != null && !isClosing) {
+                                    if (isCountedCashValid && !isClosing) {
                                         onConfirmClose(countedCash, notesText.ifBlank { null })
                                         true
                                     } else false
@@ -397,7 +400,12 @@ fun CloseShiftDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     OutlinedTextField(
                         value = countedCashText,
-                        onValueChange = { countedCashText = it.filter { char -> char.isDigit() || char == '.' } },
+                        onValueChange = { candidate ->
+                            if (MonetaryBounds.isValidMonetaryInput(candidate)) {
+                                countedCashText = candidate
+                            }
+                        },
+                        isError = countedCashText.isNotEmpty() && !isCountedCashValid,
                         label = { Text(stringResource(Res.string.counted_cash_label)) },
                         prefix = { Text("$ ", fontWeight = FontWeight.Bold) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -407,6 +415,18 @@ fun CloseShiftDialog(
                             .then(if (!isAndroid()) Modifier.focusRequester(countedCashFocusRequester) else Modifier),
                         shape = MaterialTheme.shapes.medium
                     )
+
+                    if (countedCashText.isNotEmpty() && !isCountedCashValid) {
+                        Text(
+                            text = stringResource(
+                                Res.string.counted_cash_limit_error,
+                                MonetaryBounds.MAX_MONETARY_AMOUNT.toString().formatPrice()
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
 
                     // Indicador de Diferencia
                     if (difference != null) {
@@ -484,11 +504,11 @@ fun CloseShiftDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (countedCash != null) {
+                    if (isCountedCashValid) {
                         onConfirmClose(countedCash, notesText.ifBlank { null })
                     }
                 },
-                enabled = countedCash != null && !isClosing,
+                enabled = isCountedCashValid && !isClosing,
                 shape = MaterialTheme.shapes.small
             ) {
                 if (isClosing) {

@@ -186,8 +186,9 @@ fun AccountStatementDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
+                            val displayedBalance = customer.saldoDeudor.coerceAtLeast(0.0)
                             Text(
-                                text = stringResource(Res.string.statement_summary_balance, customer.saldoDeudor.toString().formatPrice()),
+                                text = stringResource(Res.string.statement_summary_balance, displayedBalance.toString().formatPrice()),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = if (customer.saldoDeudor > 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -204,17 +205,19 @@ fun AccountStatementDialog(
                             )
                         }
 
-                        Button(
-                            onClick = onOpenPaymentDialog,
-                            shape = MaterialTheme.shapes.medium
-                        ) {
-                            Icon(
-                                painter = painterResource(Res.drawable.payments),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(Res.string.customer_action_payment))
+                        if (customer.saldoDeudor > 0.0) {
+                            Button(
+                                onClick = onOpenPaymentDialog,
+                                shape = MaterialTheme.shapes.medium
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.payments),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(Res.string.customer_action_payment))
+                            }
                         }
                     }
                 }

@@ -23,6 +23,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.dnavarro.poskmp.domain.model.Customer
 import com.dnavarro.poskmp.domain.model.PaymentMethod
 import com.dnavarro.poskmp.domain.model.ReceiptSettings
+import com.dnavarro.poskmp.util.MonetaryBounds
 import com.dnavarro.poskmp.util.formatPrice
 import com.dnavarro.poskmp.util.isAndroid
 import kotlinx.coroutines.delay
@@ -60,12 +62,14 @@ import org.jetbrains.compose.resources.stringResource
 import poskmp.shared.generated.resources.Res
 import poskmp.shared.generated.resources.cancel
 import poskmp.shared.generated.resources.card
+import poskmp.shared.generated.resources.customer_no_debt
 import poskmp.shared.generated.resources.field_payment_amount
 import poskmp.shared.generated.resources.field_payment_notes
 import poskmp.shared.generated.resources.money
 import poskmp.shared.generated.resources.money_transfer
-import poskmp.shared.generated.resources.payment_amount_exceeds_debt_warning
+import poskmp.shared.generated.resources.payment_amount_applied_format
 import poskmp.shared.generated.resources.payment_amount_invalid_error
+import poskmp.shared.generated.resources.payment_change_to_return_label
 import poskmp.shared.generated.resources.payment_method_efectivo
 import poskmp.shared.generated.resources.payment_method_tarjeta
 import poskmp.shared.generated.resources.payment_method_transferencia
@@ -90,7 +94,14 @@ fun RecordPaymentDialog(
     var hasAttemptedConfirm by remember { mutableStateOf(false) }
 
     val amount = amountText.toDoubleOrNull() ?: 0.0
-    val isAmountValid = amount > 0.0
+    val debtCents = (customer.saldoDeudor * 100.0).roundToLong().coerceAtLeast(0L)
+    val amountCents = (amount * 100.0).roundToLong()
+    val hasDebt = debtCents > 0L
+    val isAmountWithinCap = MonetaryBounds.isWithinMonetaryCap(amount)
+    val isAmountValid = hasDebt && amountCents > 0L && isAmountWithinCap
+    val isOverpayment = hasDebt && isAmountWithinCap && amountCents > debtCents
+    val amountToApply = minOf(amountCents, debtCents).coerceAtLeast(0L) / 100.0
+    val changeToReturn = (amountCents - debtCents).coerceAtLeast(0L) / 100.0
 
     val amountFocusRequester = remember { FocusRequester() }
 
@@ -106,7 +117,7 @@ fun RecordPaymentDialog(
     fun attemptConfirm() {
         hasAttemptedConfirm = true
         if (isAmountValid) {
-            onConfirm(amount, selectedMethod.name, notes)
+            onConfirm(amountToApply, selectedMethod.name, notes)
         }
     }
 
@@ -294,7 +305,7 @@ fun RecordPaymentDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { text ->
-                        if (text.isEmpty() || text.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+                        if (MonetaryBounds.isValidMonetaryInput(text)) {
                             amountText = text
                         }
                     },
@@ -302,25 +313,56 @@ fun RecordPaymentDialog(
                     prefix = { Text("$ ", fontWeight = FontWeight.Bold) },
                     singleLine = true,
                     isError = hasAttemptedConfirm && !isAmountValid,
-                    supportingText = if (hasAttemptedConfirm && !isAmountValid) {
+                    supportingText = if (!hasDebt) {
+                        { Text(stringResource(Res.string.customer_no_debt)) }
+                    } else if (hasAttemptedConfirm && !isAmountValid) {
                         { Text(stringResource(Res.string.payment_amount_invalid_error)) }
-                    } else if (((amount * 100.0).roundToLong()) > ((customer.saldoDeudor * 100.0).roundToLong()) && ((customer.saldoDeudor * 100.0).roundToLong()) > 0L) {
-                        {
-                            Text(
-                                stringResource(
-                                    Res.string.payment_amount_exceeds_debt_warning,
-                                    amount.toString().formatPrice(),
-                                    customer.saldoDeudor.toString().formatPrice()
-                                ),
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
                     } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (!isAndroid()) Modifier.focusRequester(amountFocusRequester) else Modifier)
                 )
+
+                if (isOverpayment) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.payment_amount_applied_format,
+                                    amountToApply.toString().formatPrice()
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.payment_change_to_return_label),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "$${changeToReturn.toString().formatPrice()}",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // Notes Field
                 OutlinedTextField(

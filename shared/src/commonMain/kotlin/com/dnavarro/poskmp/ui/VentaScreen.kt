@@ -133,6 +133,7 @@ import com.dnavarro.poskmp.ui.venta.CustomerSelectionDialog
 import com.dnavarro.poskmp.ui.venta.SearchMultiplierParser
 import com.dnavarro.poskmp.ui.venta.VentaViewModel
 import com.dnavarro.poskmp.util.AdaptiveBreakpoints
+import com.dnavarro.poskmp.util.MonetaryBounds
 import com.dnavarro.poskmp.util.PlatformBackHandler
 import com.dnavarro.poskmp.util.SoundManager
 import com.dnavarro.poskmp.util.currentTimeMillis
@@ -148,6 +149,7 @@ import org.jetbrains.compose.resources.stringResource
 import poskmp.shared.generated.resources.Res
 import poskmp.shared.generated.resources.add_button
 import poskmp.shared.generated.resources.add_to_ticket_button
+import poskmp.shared.generated.resources.amount_exceeds_limit_error
 import poskmp.shared.generated.resources.badge_customer_always_wholesale
 import poskmp.shared.generated.resources.barcode_not_found_message
 import poskmp.shared.generated.resources.barcode_not_found_title
@@ -163,6 +165,10 @@ import poskmp.shared.generated.resources.checkout_field_efectivo
 import poskmp.shared.generated.resources.checkout_field_tarjeta
 import poskmp.shared.generated.resources.checkout_field_transferencia
 import poskmp.shared.generated.resources.checkout_missing_to_cover_label
+import poskmp.shared.generated.resources.high_payment_confirm_button
+import poskmp.shared.generated.resources.high_payment_confirm_message
+import poskmp.shared.generated.resources.high_payment_confirm_title
+import poskmp.shared.generated.resources.high_payment_warning
 import poskmp.shared.generated.resources.checkout_pay_and_print_button
 import poskmp.shared.generated.resources.checkout_pay_and_print_button_desktop
 import poskmp.shared.generated.resources.checkout_pay_without_print_button
@@ -229,7 +235,7 @@ data class CartItem(
 )
 
 @Suppress("UnusedMaterial3ScaffoldPaddingParameter")
-@OptIn(ExperimentalMaterial3AdaptiveApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun VentaScreen(
     viewModel: VentaViewModel,
@@ -1532,6 +1538,8 @@ fun VentaScreen(
     // Checkout Dialog
     if (showCheckoutDialog) {
         var selectedPaymentMethod by remember { mutableStateOf(PaymentMethod.EFECTIVO) }
+        var checkoutError by remember { mutableStateOf<String?>(null) }
+        var pendingHighPaymentPrintReceipt by remember { mutableStateOf<Boolean?>(null) }
         val totalCents = (total * 100.0).roundToLong()
 
         LaunchedEffect(Unit) {
@@ -1544,26 +1552,47 @@ fun VentaScreen(
             mixedCardState.clearText()
             mixedTransferState.clearText()
             mixedCreditState.clearText()
+            checkoutError = null
+            pendingHighPaymentPrintReceipt = null
             delay(50.milliseconds)
             checkoutFocusRequester.requestFocus()
         }
 
         val paymentText = paymentAmountInput.text.toString()
-        val paymentAmount = paymentText.toDoubleOrNull() ?: 0.0
-        val paymentCents = (paymentAmount * 100.0).roundToLong()
+        val parsedPaymentAmount = paymentText.toDoubleOrNull()
+        val paymentAmount = parsedPaymentAmount ?: 0.0
+        val isPaymentAmountWithinCap = paymentText.isEmpty() ||
+            (parsedPaymentAmount != null && MonetaryBounds.isWithinMonetaryCap(parsedPaymentAmount))
+        val paymentCents = if (isPaymentAmountWithinCap) (paymentAmount * 100.0).roundToLong() else 0L
         val changeCents = (paymentCents - totalCents).coerceAtLeast(0L)
         val change = changeCents / 100.0
         val selectedCustomer = uiState.selectedCustomer
 
-        val mCash = mixedCashState.text.toString().toDoubleOrNull() ?: 0.0
-        val mCard = mixedCardState.text.toString().toDoubleOrNull() ?: 0.0
-        val mTransfer = mixedTransferState.text.toString().toDoubleOrNull() ?: 0.0
-        val mCredit = mixedCreditState.text.toString().toDoubleOrNull() ?: 0.0
+        val mCashRaw = mixedCashState.text.toString()
+        val mCardRaw = mixedCardState.text.toString()
+        val mTransferRaw = mixedTransferState.text.toString()
+        val mCreditRaw = mixedCreditState.text.toString()
 
-        val mCashCents = (mCash * 100.0).roundToLong()
-        val mCardCents = (mCard * 100.0).roundToLong()
-        val mTransferCents = (mTransfer * 100.0).roundToLong()
-        val mCreditCents = (mCredit * 100.0).roundToLong()
+        val mCashParsed = mCashRaw.toDoubleOrNull()
+        val mCardParsed = mCardRaw.toDoubleOrNull()
+        val mTransferParsed = mTransferRaw.toDoubleOrNull()
+        val mCreditParsed = mCreditRaw.toDoubleOrNull()
+
+        val mCash = mCashParsed ?: 0.0
+        val mCard = mCardParsed ?: 0.0
+        val mTransfer = mTransferParsed ?: 0.0
+        val mCredit = mCreditParsed ?: 0.0
+
+        val areMixedAmountsWithinCap =
+            (mCashRaw.isEmpty() || (mCashParsed != null && MonetaryBounds.isWithinMonetaryCap(mCashParsed))) &&
+                (mCardRaw.isEmpty() || (mCardParsed != null && MonetaryBounds.isWithinMonetaryCap(mCardParsed))) &&
+                (mTransferRaw.isEmpty() || (mTransferParsed != null && MonetaryBounds.isWithinMonetaryCap(mTransferParsed))) &&
+                (mCreditRaw.isEmpty() || (mCreditParsed != null && MonetaryBounds.isWithinMonetaryCap(mCreditParsed)))
+
+        val mCashCents = if (MonetaryBounds.isWithinMonetaryCap(mCash)) (mCash * 100.0).roundToLong() else 0L
+        val mCardCents = if (MonetaryBounds.isWithinMonetaryCap(mCard)) (mCard * 100.0).roundToLong() else 0L
+        val mTransferCents = if (MonetaryBounds.isWithinMonetaryCap(mTransfer)) (mTransfer * 100.0).roundToLong() else 0L
+        val mCreditCents = if (MonetaryBounds.isWithinMonetaryCap(mCredit)) (mCredit * 100.0).roundToLong() else 0L
 
         val totalReceivedMixtoCents = mCashCents + mCardCents + mTransferCents + mCreditCents
         val totalReceivedMixto = totalReceivedMixtoCents / 100.0
@@ -1574,20 +1603,38 @@ fun VentaScreen(
         } else 0L
         val cambioMixto = cambioMixtoCents / 100.0
 
+        val isTotalWithinCap = MonetaryBounds.isWithinMonetaryCap(total)
         val hasWholesaleProducts = cartItems.any { it.product.precio == it.product.precio_mayoreo && it.product.precio_mayoreo > 0.0 }
         val isCardBlockedByWholesale = uiState.disallowCardPaymentOnWholesale && hasWholesaleProducts
 
-        val isCheckoutValid = when (selectedPaymentMethod) {
-            PaymentMethod.EFECTIVO -> paymentCents >= totalCents || paymentText.isEmpty()
+        val isCashPaymentSuspicious = selectedPaymentMethod == PaymentMethod.EFECTIVO &&
+            paymentText.isNotEmpty() &&
+            isPaymentAmountWithinCap &&
+            MonetaryBounds.isSuspiciouslyHighPayment(paymentAmount, total)
+        val isMixtoCashSuspicious = selectedPaymentMethod == PaymentMethod.MIXTO &&
+            areMixedAmountsWithinCap &&
+            MonetaryBounds.isSuspiciouslyHighPayment(mCash, total)
+        val requiresHighPaymentConfirmation = isCashPaymentSuspicious || isMixtoCashSuspicious
+
+        val isCheckoutValid = isTotalWithinCap && when (selectedPaymentMethod) {
+            PaymentMethod.EFECTIVO -> isPaymentAmountWithinCap &&
+                (paymentCents >= totalCents || paymentText.isEmpty()) &&
+                MonetaryBounds.isWithinMonetaryCap(change)
             PaymentMethod.TARJETA -> !isCardBlockedByWholesale
             PaymentMethod.TRANSFERENCIA -> true
-            PaymentMethod.MIXTO -> totalReceivedMixtoCents >= totalCents && (mCreditCents == 0L || selectedCustomer != null) && (!isCardBlockedByWholesale || mCardCents == 0L)
+            PaymentMethod.MIXTO -> areMixedAmountsWithinCap &&
+                totalReceivedMixtoCents >= totalCents &&
+                MonetaryBounds.isWithinMonetaryCap((mCashCents + mCardCents + mTransferCents) / 100.0) &&
+                MonetaryBounds.isWithinMonetaryCap(cambioMixto) &&
+                (mCreditCents == 0L || selectedCustomer != null) &&
+                (!isCardBlockedByWholesale || mCardCents == 0L)
             PaymentMethod.CREDITO -> selectedCustomer != null
         }
 
-        val performCheckout: (Boolean) -> Unit = performCheckout@{ printReceipt ->
-            if (isCheckoutInFlight) return@performCheckout
+        val executeCheckout: (Boolean) -> Unit = executeCheckout@{ printReceipt ->
+            if (isCheckoutInFlight) return@executeCheckout
             isCheckoutInFlight = true
+            checkoutError = null
             val (finalPayment, finalChange) = when (selectedPaymentMethod) {
                 PaymentMethod.EFECTIVO -> Pair(
                     if (paymentText.isEmpty()) total else (paymentCents / 100.0),
@@ -1614,9 +1661,6 @@ fun VentaScreen(
                 )
             }
 
-            lastSaleTotal = total
-            lastSaleChange = finalChange
-            showCheckoutDialog = false
             coroutineScope.launch {
                 try {
                     val folio = viewModel.processCheckout(
@@ -1630,8 +1674,11 @@ fun VentaScreen(
                         montoTransferencia = montoTransferencia,
                         montoCredito = montoCredito
                     )
-                    lastSaleFolio = folio
                     if (folio > 0L) {
+                        lastSaleTotal = total
+                        lastSaleChange = finalChange
+                        lastSaleFolio = folio
+                        showCheckoutDialog = false
                         val isShowingOnlyTicketSection = (navigator.scaffoldValue[ThreePaneScaffoldRole.Secondary] == PaneAdaptedValue.Expanded &&
                             navigator.scaffoldValue[ThreePaneScaffoldRole.Primary] == PaneAdaptedValue.Hidden) || (isCompact && navigator.canNavigateBack())
                         if (isShowingOnlyTicketSection) {
@@ -1647,8 +1694,20 @@ fun VentaScreen(
                         }
                         reclaimSearchBarFocus()
                     }
+                } catch (e: IllegalArgumentException) {
+                    checkoutError = e.message ?: "Error al validar los montos de la venta."
                 } finally {
                     isCheckoutInFlight = false
+                }
+            }
+        }
+
+        val requestCheckout: (Boolean) -> Unit = { printReceipt ->
+            if (isCheckoutValid && !isCheckoutInFlight) {
+                if (requiresHighPaymentConfirmation) {
+                    pendingHighPaymentPrintReceipt = printReceipt
+                } else {
+                    executeCheckout(printReceipt)
                 }
             }
         }
@@ -1665,22 +1724,22 @@ fun VentaScreen(
                         .onPreviewKeyEvent { keyEvent ->
                             keyEvent.type == KeyEventType.KeyDown && when (keyEvent.key) {
                                 Key.F1 -> {
-                                    if (isCheckoutValid) {
-                                        performCheckout(true)
+                                    if (isCheckoutValid && !requiresHighPaymentConfirmation) {
+                                        executeCheckout(true)
                                         true
                                     } else false
                                 }
 
                                 Key.F2 -> {
-                                    if (isCheckoutValid) {
-                                        performCheckout(false)
+                                    if (isCheckoutValid && !requiresHighPaymentConfirmation) {
+                                        executeCheckout(false)
                                         true
                                     } else false
                                 }
 
                                 Key.Enter, Key.NumPadEnter -> {
-                                    if (isCheckoutValid) {
-                                        performCheckout(true)
+                                    if (isCheckoutValid && !requiresHighPaymentConfirmation) {
+                                        executeCheckout(true)
                                         true
                                     } else false
                                 }
@@ -1890,16 +1949,17 @@ fun VentaScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                                 lineLimits = TextFieldLineLimits.SingleLine,
                                 onKeyboardAction = {
-                                    if (isCheckoutValid) {
-                                        performCheckout(true)
+                                    if (isCheckoutValid && !requiresHighPaymentConfirmation) {
+                                        executeCheckout(true)
                                     }
                                 },
                                 inputTransformation = InputTransformation {
                                     val text = asCharSequence()
-                                    if (text.isNotEmpty() && !text.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+                                    if (!MonetaryBounds.isValidMonetaryInput(text.toString())) {
                                         revertAllChanges()
                                     }
                                 },
+                                isError = !isPaymentAmountWithinCap,
                                 label = { Text(stringResource(Res.string.cash_received_label)) },
                                 placeholder = { Text("0.00") },
                                 colors = OutlinedTextFieldDefaults.colors(
@@ -1909,7 +1969,17 @@ fun VentaScreen(
                             )
 
                             val missingCents = totalCents - paymentCents
-                            if (paymentText.isNotEmpty() && missingCents > 0L) {
+                            if (!isPaymentAmountWithinCap) {
+                                Text(
+                                    stringResource(
+                                        Res.string.amount_exceeds_limit_error,
+                                        MonetaryBounds.MAX_MONETARY_AMOUNT.toString().formatPrice()
+                                    ),
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else if (paymentText.isNotEmpty() && missingCents > 0L) {
                                 val missingAmount = missingCents / 100.0
                                 Text(
                                     stringResource(Res.string.insufficient_amount_error, missingAmount.toString().formatPrice()),
@@ -1934,6 +2004,25 @@ fun VentaScreen(
                                         fontFamily = googleFlexNumeric,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 20.sp
+                                    )
+                                }
+                            }
+                            if (isCashPaymentSuspicious) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            Res.string.high_payment_warning,
+                                            paymentAmount.toString().formatPrice(),
+                                            total.toString().formatPrice()
+                                        ),
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(10.dp)
                                     )
                                 }
                             }
@@ -2020,6 +2109,37 @@ fun VentaScreen(
                                             style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+
+                                if (!areMixedAmountsWithinCap) {
+                                    Text(
+                                        text = stringResource(
+                                            Res.string.amount_exceeds_limit_error,
+                                            MonetaryBounds.MAX_MONETARY_AMOUNT.toString().formatPrice()
+                                        ),
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                } else if (isMixtoCashSuspicious) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+                                        shape = MaterialTheme.shapes.small,
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                Res.string.high_payment_warning,
+                                                mCash.toString().formatPrice(),
+                                                total.toString().formatPrice()
+                                            ),
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(10.dp)
                                         )
                                     }
                                 }
@@ -2262,6 +2382,22 @@ fun VentaScreen(
                             }
                         }
                     }
+
+                    checkoutError?.let { errorMsg ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = errorMsg,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -2271,7 +2407,7 @@ fun VentaScreen(
                     itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(
-                        onClick = { performCheckout(false) },
+                        onClick = { requestCheckout(false) },
                         enabled = isCheckoutValid,
                         shape = MaterialTheme.shapes.small
                     ) {
@@ -2281,7 +2417,7 @@ fun VentaScreen(
                         )
                     }
                     Button(
-                        onClick = { performCheckout(true) },
+                        onClick = { requestCheckout(true) },
                         enabled = isCheckoutValid,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         shape = MaterialTheme.shapes.small
@@ -2299,6 +2435,48 @@ fun VentaScreen(
                 }
             }
         )
+
+        pendingHighPaymentPrintReceipt?.let { printReceipt ->
+            val confirmPaid = if (selectedPaymentMethod == PaymentMethod.MIXTO) mCash else paymentAmount
+            val confirmChange = if (selectedPaymentMethod == PaymentMethod.MIXTO) cambioMixto else change
+            AlertDialog(
+                onDismissRequest = { pendingHighPaymentPrintReceipt = null },
+                shape = ShapeDefaults.cardShape,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                title = {
+                    Text(
+                        text = stringResource(Res.string.high_payment_confirm_title),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(
+                            Res.string.high_payment_confirm_message,
+                            confirmPaid.toString().formatPrice(),
+                            total.toString().formatPrice(),
+                            confirmChange.toString().formatPrice()
+                        )
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            pendingHighPaymentPrintReceipt = null
+                            executeCheckout(printReceipt)
+                        },
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Text(stringResource(Res.string.high_payment_confirm_button))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingHighPaymentPrintReceipt = null }) {
+                        Text(stringResource(Res.string.cancel))
+                    }
+                }
+            )
+        }
     }
     if (uiState.showCustomerDialog) {
         CustomerSelectionDialog(
@@ -2595,7 +2773,7 @@ private fun MixedPaymentRow(
             state = state,
             inputTransformation = InputTransformation {
                 val text = asCharSequence()
-                if (text.isNotEmpty() && !text.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+                if (!MonetaryBounds.isValidMonetaryInput(text.toString())) {
                     revertAllChanges()
                 }
             },

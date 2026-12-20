@@ -1,9 +1,9 @@
 [versions]
 #noinspection UnusedVersionCatalogEntry
-app-version = "1.4.1"
+app-version = "1.4.2"
 #noinspection UnusedVersionCatalogEntry
-app-versionCode = "57"
-agp = "9.5.3"
+app-versionCode = "58"
+agp = "9.6.0-rc01"
 android-compileSdk = "37"
 android-compileSdkMinor = "2"
 android-minSdk = "28"
@@ -24,7 +24,7 @@ accompanistPermissions = "0.37.3"
 cameraCore = "1.7.0"
 playServicesMlkitBarcodeScanning = "18.3.1"
 koin = "4.2.2"
-ktor = "3.6.2"
+ktor = "3.6.3"
 kotlinxSerialization = "1.13.0"
 navigation3 = "1.2.0"
 sqliteAndroid = "3.45.0"

@@ -552,10 +552,9 @@ SELECT
     COUNT(id) AS total_ticket_count,
     COALESCE(AVG(total), 0.0) AS promedio_ticket
 FROM sales 
-WHERE estado != 'CANCELADA' AND (
-    (:shiftId IS NULL AND created_at >= :startTime AND created_at <= :endTime)
-    OR (:shiftId IS NOT NULL AND shift_id = :shiftId)
-);
+WHERE estado != 'CANCELADA'
+  AND created_at >= :startTime AND created_at <= :endTime
+  AND (:shiftId IS NULL OR shift_id = :shiftId);
 
 selectDeliveryComparisonBetween:
 SELECT 
@@ -565,10 +564,9 @@ SELECT
     COUNT(id) AS total_tickets,
     COALESCE(AVG(total), 0.0) AS promedio_ticket
 FROM sales
-WHERE estado != 'CANCELADA' AND (
-    (:shiftId IS NULL AND created_at >= :startTime AND created_at <= :endTime)
-    OR (:shiftId IS NOT NULL AND shift_id = :shiftId)
-)
+WHERE estado != 'CANCELADA'
+  AND created_at >= :startTime AND created_at <= :endTime
+  AND (:shiftId IS NULL OR shift_id = :shiftId)
 GROUP BY es_foranea;
 
 selectTopSellingProductsBetween:
@@ -590,10 +588,9 @@ SELECT
 FROM sale_items si
 INNER JOIN sales s ON si.sale_id = s.id
 LEFT JOIN products p ON si.product_id = p.id
-WHERE s.estado != 'CANCELADA' AND (
-    (:shiftId IS NULL AND s.created_at >= :startTime AND s.created_at <= :endTime)
-    OR (:shiftId IS NOT NULL AND s.shift_id = :shiftId)
-)
+WHERE s.estado != 'CANCELADA'
+  AND s.created_at >= :startTime AND s.created_at <= :endTime
+  AND (:shiftId IS NULL OR s.shift_id = :shiftId)
 GROUP BY si.product_id, si.product_nombre, p.codigos, 
     COALESCE(
         CASE 
@@ -625,10 +622,9 @@ SELECT
 FROM sale_items si
 INNER JOIN sales s ON si.sale_id = s.id
 LEFT JOIN products p ON si.product_id = p.id
-WHERE s.estado != 'CANCELADA' AND (
-    (:shiftId IS NULL AND s.created_at >= :startTime AND s.created_at <= :endTime)
-    OR (:shiftId IS NOT NULL AND s.shift_id = :shiftId)
-)
+WHERE s.estado != 'CANCELADA'
+  AND s.created_at >= :startTime AND s.created_at <= :endTime
+  AND (:shiftId IS NULL OR s.shift_id = :shiftId)
 GROUP BY si.product_id, si.product_nombre, p.codigos, 
     COALESCE(
         CASE 
@@ -660,10 +656,9 @@ SELECT
 FROM sale_items si
 INNER JOIN sales s ON si.sale_id = s.id
 LEFT JOIN products p ON si.product_id = p.id
-WHERE s.estado != 'CANCELADA' AND (
-    (:shiftId IS NULL AND s.created_at >= :startTime AND s.created_at <= :endTime)
-    OR (:shiftId IS NOT NULL AND s.shift_id = :shiftId)
-)
+WHERE s.estado != 'CANCELADA'
+  AND s.created_at >= :startTime AND s.created_at <= :endTime
+  AND (:shiftId IS NULL OR s.shift_id = :shiftId)
 GROUP BY si.product_id, si.product_nombre, p.codigos, 
     COALESCE(
         CASE 
@@ -688,8 +683,8 @@ LIMIT 1;
 
 selectSalesBetween:
 SELECT * FROM sales 
-WHERE (:shiftId IS NULL AND created_at >= :startTime AND created_at <= :endTime)
-   OR (:shiftId IS NOT NULL AND shift_id = :shiftId)
+WHERE created_at >= :startTime AND created_at <= :endTime
+  AND (:shiftId IS NULL OR shift_id = :shiftId)
 ORDER BY created_at DESC 
 LIMIT :limit OFFSET :offset;
 
@@ -699,10 +694,9 @@ SELECT
     COALESCE(SUM(total), 0.0) AS total_recaudado,
     COUNT(id) AS total_transacciones
 FROM sales
-WHERE estado != 'CANCELADA' AND (
-    (:shiftId IS NULL AND created_at >= :startTime AND created_at <= :endTime)
-    OR (:shiftId IS NOT NULL AND shift_id = :shiftId)
-)
+WHERE estado != 'CANCELADA'
+  AND created_at >= :startTime AND created_at <= :endTime
+  AND (:shiftId IS NULL OR shift_id = :shiftId)
 GROUP BY metodo_pago
 ORDER BY total_recaudado DESC;
 
@@ -717,10 +711,9 @@ SELECT
     COALESCE(SUM(CASE WHEN metodo_pago = 'CREDITO' THEN (CASE WHEN monto_credito > 0.0 THEN monto_credito ELSE total END) WHEN metodo_pago = 'MIXTO' THEN (CASE WHEN (monto_efectivo + monto_tarjeta + monto_transferencia + monto_credito) > 0.0 THEN monto_credito WHEN total > pago_con THEN (total - pago_con) ELSE 0.0 END) ELSE 0.0 END), 0.0) AS total_credito,
     COUNT(CASE WHEN metodo_pago = 'CREDITO' OR (metodo_pago = 'MIXTO' AND (monto_credito > 0.0 OR ((monto_efectivo + monto_tarjeta + monto_transferencia + monto_credito) = 0.0 AND total > pago_con))) THEN 1 END) AS count_credito
 FROM sales
-WHERE estado != 'CANCELADA' AND (
-    (:shiftId IS NULL AND created_at >= :startTime AND created_at <= :endTime)
-    OR (:shiftId IS NOT NULL AND shift_id = :shiftId)
-);
+WHERE estado != 'CANCELADA'
+  AND created_at >= :startTime AND created_at <= :endTime
+  AND (:shiftId IS NULL OR shift_id = :shiftId);
 
 selectCategorySalesBetween:
 SELECT 
@@ -737,10 +730,9 @@ SELECT
 FROM sale_items si
 INNER JOIN sales s ON si.sale_id = s.id
 LEFT JOIN products p ON si.product_id = p.id
-WHERE s.estado != 'CANCELADA' AND (
-    (:shiftId IS NULL AND s.created_at >= :startTime AND s.created_at <= :endTime)
-    OR (:shiftId IS NOT NULL AND s.shift_id = :shiftId)
-)
+WHERE s.estado != 'CANCELADA'
+  AND s.created_at >= :startTime AND s.created_at <= :endTime
+  AND (:shiftId IS NULL OR s.shift_id = :shiftId)
 GROUP BY 
     COALESCE(
         CASE 
@@ -759,10 +751,9 @@ SELECT
     COALESCE(SUM(ganancia), 0.0) AS total_ganancia,
     COUNT(id) AS total_transacciones
 FROM sales
-WHERE estado != 'CANCELADA' AND (
-    (:shiftId IS NULL AND created_at >= :startTime AND created_at <= :endTime)
-    OR (:shiftId IS NOT NULL AND shift_id = :shiftId)
-)
+WHERE estado != 'CANCELADA'
+  AND created_at >= :startTime AND created_at <= :endTime
+  AND (:shiftId IS NULL OR shift_id = :shiftId)
 GROUP BY dia
 ORDER BY dia ASC;
 

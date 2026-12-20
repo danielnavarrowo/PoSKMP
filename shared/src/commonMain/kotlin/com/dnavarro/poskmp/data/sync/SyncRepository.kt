@@ -241,6 +241,7 @@ class SyncRepositoryImpl(
                 val queries = database.appDatabaseQueries
                 var totalPushed = 0
                 var totalPulled = 0
+                val numericValidationIssues = mutableListOf<SyncNumericIssue>()
                 var earliestDeferredTimestamp: Long? = null
                 var hasDeferredAguinaldoItems = false
                 var hasDeferredAguinaldoPictures = false
@@ -288,56 +289,79 @@ class SyncRepositoryImpl(
                             createdAt = p.created_at,
                             updatedAt = p.updated_at
                         )
+                    }.filter { dto ->
+                        val issues = SyncNumericBoundsValidator.validateProduct(dto)
+                        if (issues.isNotEmpty()) {
+                            numericValidationIssues.addAll(issues)
+                            false
+                        } else {
+                            true
+                        }
                     }
-                    var pushResult = remoteDataSource.pushProducts(url, key, productDtos)
-                    if (pushResult.isFailure) {
-                        val errorMsg = pushResult.exceptionOrNull()?.message ?: ""
-                        val isDuplicateError = errorMsg.contains("23505") ||
-                            errorMsg.contains("uq_products_nombre", ignoreCase = true) ||
-                            errorMsg.contains("idx_products_nombre_unique", ignoreCase = true) ||
-                            errorMsg.contains("idx_products_codigos", ignoreCase = true) ||
-                            errorMsg.contains("product_barcodes", ignoreCase = true) ||
-                            errorMsg.contains("duplicate key", ignoreCase = true) ||
-                            errorMsg.contains("already exists", ignoreCase = true)
+                    if (productDtos.isNotEmpty()) {
+                        var pushResult = remoteDataSource.pushProducts(url, key, productDtos)
+                        if (pushResult.isFailure) {
+                            val errorMsg = pushResult.exceptionOrNull()?.message ?: ""
+                            val isDuplicateError = errorMsg.contains("23505") ||
+                                errorMsg.contains("uq_products_nombre", ignoreCase = true) ||
+                                errorMsg.contains("idx_products_nombre_unique", ignoreCase = true) ||
+                                errorMsg.contains("idx_products_codigos", ignoreCase = true) ||
+                                errorMsg.contains("product_barcodes", ignoreCase = true) ||
+                                errorMsg.contains("duplicate key", ignoreCase = true) ||
+                                errorMsg.contains("already exists", ignoreCase = true)
 
-                        if (isDuplicateError) {
-                            // En caso de carrera concurrente, descargar todo el catálogo remoto y desambiguar
-                            val fullPullResult = remoteDataSource.pullProducts(url, key, 0L)
-                            if (fullPullResult.isSuccess) {
-                                val allRemote = fullPullResult.getOrDefault(emptyList())
-                                syncRemoteProducts(queries, allRemote)
-                                unsyncedProducts = queries.selectUnsyncedProducts().executeAsList()
-                                productDtos = unsyncedProducts.map { p ->
-                                    ProductDto(
-                                        id = p.id,
-                                        codigos = p.codigos,
-                                        nombre = p.nombre,
-                                        precio = p.precio,
-                                        costo = p.costo,
-                                        categoria = p.categoria,
-                                        activo = p.activo == 1L,
-                                        porPeso = p.por_peso == 1L,
-                                        precioMayoreo = p.precio_mayoreo,
-                                        precioDelivery = p.precio_delivery,
-                                        esFavorito = p.es_favorito == 1L,
-                                        piezas = p.piezas,
-                                        createdAt = p.created_at,
-                                        updatedAt = p.updated_at
-                                    )
+                            if (isDuplicateError) {
+                                // En caso de carrera concurrente, descargar todo el catálogo remoto y desambiguar
+                                val fullPullResult = remoteDataSource.pullProducts(url, key, 0L)
+                                if (fullPullResult.isSuccess) {
+                                    val allRemote = fullPullResult.getOrDefault(emptyList())
+                                    syncRemoteProducts(queries, allRemote)
+                                    unsyncedProducts = queries.selectUnsyncedProducts().executeAsList()
+                                    productDtos = unsyncedProducts.map { p ->
+                                        ProductDto(
+                                            id = p.id,
+                                            codigos = p.codigos,
+                                            nombre = p.nombre,
+                                            precio = p.precio,
+                                            costo = p.costo,
+                                            categoria = p.categoria,
+                                            activo = p.activo == 1L,
+                                            porPeso = p.por_peso == 1L,
+                                            precioMayoreo = p.precio_mayoreo,
+                                            precioDelivery = p.precio_delivery,
+                                            esFavorito = p.es_favorito == 1L,
+                                            piezas = p.piezas,
+                                            createdAt = p.created_at,
+                                            updatedAt = p.updated_at
+                                        )
+                                    }.filter { dto ->
+                                        val issues = SyncNumericBoundsValidator.validateProduct(dto)
+                                        if (issues.isNotEmpty()) {
+                                            numericValidationIssues.addAll(issues)
+                                            false
+                                        } else {
+                                            true
+                                        }
+                                    }
+                                    pushResult = if (productDtos.isNotEmpty()) {
+                                        remoteDataSource.pushProducts(url, key, productDtos)
+                                    } else {
+                                        Result.success(Unit)
+                                    }
                                 }
-                                pushResult = remoteDataSource.pushProducts(url, key, productDtos)
                             }
                         }
-                    }
-                    if (pushResult.isFailure) {
-                        throw pushResult.exceptionOrNull() ?: Exception("Error al subir productos")
-                    }
-                    queries.transaction {
-                        for ((id) in unsyncedProducts) {
-                            queries.updateProductSyncState(sync_state = "SYNCED", id = id)
+                        if (pushResult.isFailure) {
+                            throw pushResult.exceptionOrNull() ?: Exception("Error al subir productos")
                         }
+                        val validProductIds = productDtos.map { it.id }.toSet()
+                        queries.transaction {
+                            for (id in validProductIds) {
+                                queries.updateProductSyncState(sync_state = "SYNCED", id = id)
+                            }
+                        }
+                        totalPushed += validProductIds.size
                     }
-                    totalPushed += unsyncedProducts.size
                 }
             }
 
@@ -361,17 +385,27 @@ class SyncRepositoryImpl(
                             tipoDescuento = if (isWholesale && c.tipo_descuento == "NONE") "WHOLESALE" else c.tipo_descuento,
                             porcentajeDescuento = c.porcentaje_descuento
                         )
-                    }
-                    val pushResult = remoteDataSource.pushCustomers(url, key, customerDtos)
-                    if (pushResult.isFailure) {
-                        throw pushResult.exceptionOrNull() ?: Exception("Error al subir clientes")
-                    }
-                    queries.transaction {
-                        for ((id) in unsyncedCustomers) {
-                            queries.updateCustomerSyncState(sync_state = "SYNCED", id = id)
+                    }.filter { dto ->
+                        val issues = SyncNumericBoundsValidator.validateCustomer(dto)
+                        if (issues.isNotEmpty()) {
+                            numericValidationIssues.addAll(issues)
+                            false
+                        } else {
+                            true
                         }
                     }
-                    totalPushed += unsyncedCustomers.size
+                    if (customerDtos.isNotEmpty()) {
+                        val pushResult = remoteDataSource.pushCustomers(url, key, customerDtos)
+                        if (pushResult.isFailure) {
+                            throw pushResult.exceptionOrNull() ?: Exception("Error al subir clientes")
+                        }
+                        queries.transaction {
+                            for (dto in customerDtos) {
+                                queries.updateCustomerSyncState(sync_state = "SYNCED", id = dto.id)
+                            }
+                        }
+                        totalPushed += customerDtos.size
+                    }
                 }
             }
 
@@ -388,17 +422,27 @@ class SyncRepositoryImpl(
                             notas = cp.notas,
                             createdAt = cp.created_at
                         )
-                    }
-                    val pushResult = remoteDataSource.pushCustomerPayments(url, key, paymentDtos)
-                    if (pushResult.isFailure) {
-                        throw pushResult.exceptionOrNull() ?: Exception("Error al subir abonos")
-                    }
-                    queries.transaction {
-                        for ((id) in unsyncedPayments) {
-                            queries.updateCustomerPaymentSyncState(sync_state = "SYNCED", id = id)
+                    }.filter { dto ->
+                        val issues = SyncNumericBoundsValidator.validateCustomerPayment(dto)
+                        if (issues.isNotEmpty()) {
+                            numericValidationIssues.addAll(issues)
+                            false
+                        } else {
+                            true
                         }
                     }
-                    totalPushed += unsyncedPayments.size
+                    if (paymentDtos.isNotEmpty()) {
+                        val pushResult = remoteDataSource.pushCustomerPayments(url, key, paymentDtos)
+                        if (pushResult.isFailure) {
+                            throw pushResult.exceptionOrNull() ?: Exception("Error al subir abonos")
+                        }
+                        queries.transaction {
+                            for (dto in paymentDtos) {
+                                queries.updateCustomerPaymentSyncState(sync_state = "SYNCED", id = dto.id)
+                            }
+                        }
+                        totalPushed += paymentDtos.size
+                    }
                 }
             }
 
@@ -449,17 +493,27 @@ class SyncRepositoryImpl(
                             isClosed = sh.is_closed == 1L,
                             updatedAt = sh.updated_at
                         )
-                    }
-                    val pushShiftResult = remoteDataSource.pushShifts(url, key, shiftDtos)
-                    if (pushShiftResult.isFailure) {
-                        throw pushShiftResult.exceptionOrNull() ?: Exception("Error al subir turnos de caja")
-                    }
-                    queries.transaction {
-                        for ((id) in unsyncedShifts) {
-                            queries.updateShiftSyncState(sync_state = "SYNCED", id = id)
+                    }.filter { dto ->
+                        val issues = SyncNumericBoundsValidator.validateShift(dto)
+                        if (issues.isNotEmpty()) {
+                            numericValidationIssues.addAll(issues)
+                            false
+                        } else {
+                            true
                         }
                     }
-                    totalPushed += unsyncedShifts.size
+                    if (shiftDtos.isNotEmpty()) {
+                        val pushShiftResult = remoteDataSource.pushShifts(url, key, shiftDtos)
+                        if (pushShiftResult.isFailure) {
+                            throw pushShiftResult.exceptionOrNull() ?: Exception("Error al subir turnos de caja")
+                        }
+                        queries.transaction {
+                            for (dto in shiftDtos) {
+                                queries.updateShiftSyncState(sync_state = "SYNCED", id = dto.id)
+                            }
+                        }
+                        totalPushed += shiftDtos.size
+                    }
                 }
 
                 // E2) Movimientos de Caja
@@ -475,17 +529,27 @@ class SyncRepositoryImpl(
                             motivo = m.motivo,
                             createdAt = m.created_at
                         )
-                    }
-                    val pushMovementsResult = remoteDataSource.pushCashMovements(url, key, movementDtos)
-                    if (pushMovementsResult.isFailure) {
-                        throw pushMovementsResult.exceptionOrNull() ?: Exception("Error al subir movimientos de caja")
-                    }
-                    queries.transaction {
-                        for ((id) in unsyncedMovements) {
-                            queries.updateCashMovementSyncState(sync_state = "SYNCED", id = id)
+                    }.filter { dto ->
+                        val issues = SyncNumericBoundsValidator.validateCashMovement(dto)
+                        if (issues.isNotEmpty()) {
+                            numericValidationIssues.addAll(issues)
+                            false
+                        } else {
+                            true
                         }
                     }
-                    totalPushed += unsyncedMovements.size
+                    if (movementDtos.isNotEmpty()) {
+                        val pushMovementsResult = remoteDataSource.pushCashMovements(url, key, movementDtos)
+                        if (pushMovementsResult.isFailure) {
+                            throw pushMovementsResult.exceptionOrNull() ?: Exception("Error al subir movimientos de caja")
+                        }
+                        queries.transaction {
+                            for (dto in movementDtos) {
+                                queries.updateCashMovementSyncState(sync_state = "SYNCED", id = dto.id)
+                            }
+                        }
+                        totalPushed += movementDtos.size
+                    }
                 }
             }
 
@@ -493,7 +557,7 @@ class SyncRepositoryImpl(
             if (canPushSalesAndPayments) {
                 val unsyncedSales = queries.selectUnsyncedSales().executeAsList()
                 if (unsyncedSales.isNotEmpty()) {
-                    val saleDtos = unsyncedSales.map { s ->
+                    val allSaleDtos = unsyncedSales.map { s ->
                         SaleDto(
                             id = s.id,
                             folio = s.folio,
@@ -519,17 +583,11 @@ class SyncRepositoryImpl(
                             updatedAt = s.updated_at
                         )
                     }
-                    val pushSaleResult = remoteDataSource.pushSales(url, key, saleDtos)
-                    if (pushSaleResult.isFailure) {
-                        throw pushSaleResult.exceptionOrNull() ?: Exception("Error al subir ventas")
-                    }
-
-                    // Subir las partidas asociadas
-                    val saleIds = unsyncedSales.map { it.id }
-                    val rawItems = saleIds.chunked(500).flatMap { chunk ->
+                    val folioBySaleId = allSaleDtos.associate { it.id to it.folio }
+                    val rawItems = allSaleDtos.map { it.id }.chunked(500).flatMap { chunk ->
                         queries.selectItemsBySaleIds(chunk).executeAsList()
                     }
-                    val allSaleItems = rawItems.map { item ->
+                    val allSaleItemDtos = rawItems.map { item ->
                         SaleItemDto(
                             id = item.id,
                             saleId = item.sale_id,
@@ -547,19 +605,50 @@ class SyncRepositoryImpl(
                         )
                     }
 
-                    if (allSaleItems.isNotEmpty()) {
-                        val pushItemsResult = remoteDataSource.pushSaleItems(url, key, allSaleItems)
-                        if (pushItemsResult.isFailure) {
-                            throw pushItemsResult.exceptionOrNull() ?: Exception("Error al subir partidas de venta")
+                    // Validate both sales and their items BEFORE pushing so a single bad row never
+                    // poisons the whole batch or leaves a parent sale without its items.
+                    val invalidSaleIds = mutableSetOf<String>()
+                    for (saleDto in allSaleDtos) {
+                        val issues = SyncNumericBoundsValidator.validateSale(saleDto)
+                        if (issues.isNotEmpty()) {
+                            invalidSaleIds.add(saleDto.id)
+                            numericValidationIssues.addAll(issues)
+                        }
+                    }
+                    for (itemDto in allSaleItemDtos) {
+                        val issues = SyncNumericBoundsValidator.validateSaleItem(
+                            itemDto,
+                            parentFolio = folioBySaleId[itemDto.saleId]
+                        )
+                        if (issues.isNotEmpty()) {
+                            invalidSaleIds.add(itemDto.saleId)
+                            numericValidationIssues.addAll(issues)
                         }
                     }
 
-                    queries.transaction {
-                        for ((id) in unsyncedSales) {
-                            queries.updateSaleSyncState(sync_state = "SYNCED", id = id)
+                    val validSaleDtos = allSaleDtos.filterNot { it.id in invalidSaleIds }
+                    val validSaleItemDtos = allSaleItemDtos.filterNot { it.saleId in invalidSaleIds }
+
+                    if (validSaleDtos.isNotEmpty()) {
+                        val pushSaleResult = remoteDataSource.pushSales(url, key, validSaleDtos)
+                        if (pushSaleResult.isFailure) {
+                            throw pushSaleResult.exceptionOrNull() ?: Exception("Error al subir ventas")
                         }
+
+                        if (validSaleItemDtos.isNotEmpty()) {
+                            val pushItemsResult = remoteDataSource.pushSaleItems(url, key, validSaleItemDtos)
+                            if (pushItemsResult.isFailure) {
+                                throw pushItemsResult.exceptionOrNull() ?: Exception("Error al subir partidas de venta")
+                            }
+                        }
+
+                        queries.transaction {
+                            for (saleDto in validSaleDtos) {
+                                queries.updateSaleSyncState(sync_state = "SYNCED", id = saleDto.id)
+                            }
+                        }
+                        totalPushed += validSaleDtos.size
                     }
-                    totalPushed += unsyncedSales.size
                 }
             }
 
@@ -576,17 +665,27 @@ class SyncRepositoryImpl(
                             createdAt = a.created_at,
                             updatedAt = a.updated_at
                         )
-                    }
-                    val pushAguinaldosResult = remoteDataSource.pushAguinaldos(url, key, aguinaldoDtos)
-                    if (pushAguinaldosResult.isFailure) {
-                        throw pushAguinaldosResult.exceptionOrNull() ?: Exception("Error al subir aguinaldos")
-                    }
-                    queries.transaction {
-                        for ((id) in unsyncedAguinaldos) {
-                            queries.updateAguinaldoSyncState(sync_state = "SYNCED", id = id)
+                    }.filter { dto ->
+                        val issues = SyncNumericBoundsValidator.validateAguinaldo(dto)
+                        if (issues.isNotEmpty()) {
+                            numericValidationIssues.addAll(issues)
+                            false
+                        } else {
+                            true
                         }
                     }
-                    totalPushed += unsyncedAguinaldos.size
+                    if (aguinaldoDtos.isNotEmpty()) {
+                        val pushAguinaldosResult = remoteDataSource.pushAguinaldos(url, key, aguinaldoDtos)
+                        if (pushAguinaldosResult.isFailure) {
+                            throw pushAguinaldosResult.exceptionOrNull() ?: Exception("Error al subir aguinaldos")
+                        }
+                        queries.transaction {
+                            for (dto in aguinaldoDtos) {
+                                queries.updateAguinaldoSyncState(sync_state = "SYNCED", id = dto.id)
+                            }
+                        }
+                        totalPushed += aguinaldoDtos.size
+                    }
                 }
 
                 val unsyncedAguinaldoItems = queries.selectUnsyncedAguinaldoItems().executeAsList()
@@ -603,17 +702,27 @@ class SyncRepositoryImpl(
                             createdAt = item.created_at,
                             updatedAt = item.updated_at
                         )
-                    }
-                    val pushItemsResult = remoteDataSource.pushAguinaldoItems(url, key, aguinaldoItemDtos)
-                    if (pushItemsResult.isFailure) {
-                        throw pushItemsResult.exceptionOrNull() ?: Exception("Error al subir productos de aguinaldos")
-                    }
-                    queries.transaction {
-                        for ((id) in unsyncedAguinaldoItems) {
-                            queries.updateAguinaldoItemSyncState(sync_state = "SYNCED", id = id)
+                    }.filter { dto ->
+                        val issues = SyncNumericBoundsValidator.validateAguinaldoItem(dto)
+                        if (issues.isNotEmpty()) {
+                            numericValidationIssues.addAll(issues)
+                            false
+                        } else {
+                            true
                         }
                     }
-                    totalPushed += unsyncedAguinaldoItems.size
+                    if (aguinaldoItemDtos.isNotEmpty()) {
+                        val pushItemsResult = remoteDataSource.pushAguinaldoItems(url, key, aguinaldoItemDtos)
+                        if (pushItemsResult.isFailure) {
+                            throw pushItemsResult.exceptionOrNull() ?: Exception("Error al subir productos de aguinaldos")
+                        }
+                        queries.transaction {
+                            for (dto in aguinaldoItemDtos) {
+                                queries.updateAguinaldoItemSyncState(sync_state = "SYNCED", id = dto.id)
+                            }
+                        }
+                        totalPushed += aguinaldoItemDtos.size
+                    }
                 }
 
                 val unsyncedAguinaldoPictures = queries.selectUnsyncedAguinaldoPictures().executeAsList()
@@ -770,11 +879,16 @@ class SyncRepositoryImpl(
                         autoWholesaleTicketTotalThreshold = settingsRepository.autoWholesaleTicketTotalThresholdFlow.first(),
                         updatedAt = if (localSettingsUpdatedAt > 0L) localSettingsUpdatedAt else currentTimeMillis()
                     )
-                    val pushSettingsResult = remoteDataSource.pushStoreSettings(url, key, storeSettingsDto)
-                    if (pushSettingsResult.isFailure) {
-                        throw pushSettingsResult.exceptionOrNull() ?: Exception("Error al subir ajustes de negocio")
+                    val settingsIssues = SyncNumericBoundsValidator.validateStoreSettings(storeSettingsDto)
+                    if (settingsIssues.isNotEmpty()) {
+                        numericValidationIssues.addAll(settingsIssues)
+                    } else {
+                        val pushSettingsResult = remoteDataSource.pushStoreSettings(url, key, storeSettingsDto)
+                        if (pushSettingsResult.isFailure) {
+                            throw pushSettingsResult.exceptionOrNull() ?: Exception("Error al subir ajustes de negocio")
+                        }
+                        totalPushed++
                     }
-                    totalPushed++
                 }
             }
 
@@ -1313,14 +1427,21 @@ class SyncRepositoryImpl(
             }
             settingsRepository.setLastSyncTimestamp(targetWatermark)
 
-            _syncState.value = SyncStateEnum.SUCCESS
-            val report = SyncReport(
-                success = true,
-                message = "Sincronización exitosa",
-                itemsPushed = totalPushed,
-                itemsPulled = totalPulled
-            )
-            Result.success(report)
+            if (numericValidationIssues.isNotEmpty()) {
+                val summary = SyncNumericBoundsValidator.formatIssuesSummary(numericValidationIssues)
+                _lastError.value = summary
+                _syncState.value = SyncStateEnum.ERROR
+                Result.failure(IllegalArgumentException(summary))
+            } else {
+                _syncState.value = SyncStateEnum.SUCCESS
+                val report = SyncReport(
+                    success = true,
+                    message = "Sincronización exitosa",
+                    itemsPushed = totalPushed,
+                    itemsPulled = totalPulled
+                )
+                Result.success(report)
+            }
         } catch (e: Exception) {
             val msg = e.message ?: "Error desconocido durante la sincronización"
             _lastError.value = msg

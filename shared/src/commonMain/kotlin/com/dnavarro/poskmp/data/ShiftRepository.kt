@@ -10,11 +10,13 @@ import com.dnavarro.poskmp.domain.model.Cashier
 import com.dnavarro.poskmp.domain.model.CashierShift
 import com.dnavarro.poskmp.domain.model.Sale
 import com.dnavarro.poskmp.domain.model.ShiftSummary
+import com.dnavarro.poskmp.util.MonetaryBounds
 import com.dnavarro.poskmp.util.currentTimeMillis
 import com.dnavarro.poskmp.util.generateUUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -58,7 +60,10 @@ class ShiftRepositoryImpl(
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 claimCashiersWithoutDevice()
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                ensureActive()
+                ensureActive()
+            }
         }
     }
 
@@ -66,7 +71,10 @@ class ShiftRepositoryImpl(
         try {
             val deviceId = settingsRepository.getOrCreateDeviceId()
             localDataSource.claimCashiersWithoutDevice(deviceId)
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            ensureActive()
+            ensureActive()
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -162,6 +170,10 @@ class ShiftRepositoryImpl(
         notes: String?
     ): Result<CashierShift> = withContext(Dispatchers.IO) {
         try {
+            MonetaryBounds.validateMonetaryValue(countedCash, "El efectivo contado")?.let { error ->
+                return@withContext Result.failure(IllegalArgumentException(error))
+            }
+
             val shiftDb = localDataSource.getShiftById(shiftId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Turno no encontrado."))
 
@@ -175,6 +187,23 @@ class ShiftRepositoryImpl(
 
             val expectedCash = summary.efectivoEsperado
             val difference = countedCash - expectedCash
+
+            MonetaryBounds.validateMonetaryValue(
+                expectedCash,
+                "El efectivo esperado",
+                allowNegative = true,
+                maxAbsValue = MonetaryBounds.SUPABASE_NUMERIC_12_2_MAX
+            )?.let { error ->
+                return@withContext Result.failure(IllegalArgumentException(error))
+            }
+            MonetaryBounds.validateMonetaryValue(
+                difference,
+                "La diferencia del corte",
+                allowNegative = true,
+                maxAbsValue = MonetaryBounds.SUPABASE_NUMERIC_12_2_MAX
+            )?.let { error ->
+                return@withContext Result.failure(IllegalArgumentException(error))
+            }
 
             localDataSource.closeShift(
                 id = shiftId,

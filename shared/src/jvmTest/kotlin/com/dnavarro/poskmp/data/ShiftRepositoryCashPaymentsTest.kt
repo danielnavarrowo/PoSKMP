@@ -405,4 +405,37 @@ class ShiftRepositoryCashPaymentsTest {
         assertEquals(emptyList(), summary.cancelledSales)
         assertEquals(200.0, summary.efectivoEsperado, 0.001)
     }
+
+    @Test
+    fun customerPayment_overpaymentIsCappedToDebtAndZeroDebtIsRejected() = runBlocking {
+        seedCashierAndCustomer()
+        seedSale(
+            id = "sale-credit-cap",
+            folio = 20L,
+            total = 300.0,
+            metodoPago = "CREDITO",
+            customerId = "cust-1",
+            shiftId = null,
+            createdAt = 500L
+        )
+
+        val paymentResult = recordCustomerPaymentUseCase(
+            customerId = "cust-1",
+            monto = 500.0,
+            metodoPago = "EFECTIVO",
+            notas = "Pagó con billete de 500"
+        )
+        assertTrue(paymentResult.isSuccess)
+        assertEquals(300.0, paymentResult.getOrThrow().monto, 0.001)
+        assertEquals(0.0, customerRepository.getCustomerById("cust-1")?.saldoDeudor ?: -1.0, 0.001)
+
+        val extraPaymentResult = recordCustomerPaymentUseCase(
+            customerId = "cust-1",
+            monto = 100.0,
+            metodoPago = "EFECTIVO",
+            notas = "Intento con saldo 0"
+        )
+        assertTrue(extraPaymentResult.isFailure)
+        assertEquals(0.0, customerRepository.getCustomerById("cust-1")?.saldoDeudor ?: -1.0, 0.001)
+    }
 }

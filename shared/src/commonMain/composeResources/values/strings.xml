@@ -466,6 +466,11 @@
     <string name="cash_received_label">Efectivo Recibido</string>
     <string name="zero_price_placeholder">0.00</string>
     <string name="insufficient_amount_error">Monto insuficiente. Falta $%1$s</string>
+    <string name="amount_exceeds_limit_error">El monto excede el límite máximo permitido ($%1$s).</string>
+    <string name="high_payment_warning">El efectivo recibido ($%1$s) es inusualmente alto para un total de $%2$s. Verifica antes de cobrar.</string>
+    <string name="high_payment_confirm_title">Confirmar monto elevado</string>
+    <string name="high_payment_confirm_message">Registraste un pago de $%1$s para un total de $%2$s (cambio: $%3$s). ¿Confirmas que el monto es correcto?</string>
+    <string name="high_payment_confirm_button">Confirmar cobro</string>
     <string name="change_to_deliver_label">Cambio a entregar:</string>
     <string name="register_sale_button">Cobrar e Imprimir</string>
     <string name="checkout_pay_and_print_button">Cobrar e Imprimir</string>
@@ -645,6 +650,8 @@
     <string name="record_payment_confirm">Registrar Abono</string>
     <string name="payment_amount_invalid_error">Ingresa un monto válido mayor a $0.00</string>
     <string name="payment_amount_exceeds_debt_warning">El monto ($%1$s) es mayor al saldo deudor actual ($%2$s).</string>
+    <string name="payment_amount_applied_format">Se abonará $%1$s (el saldo quedará en $0.00)</string>
+    <string name="payment_change_to_return_label">Cambio a devolver:</string>
     <string name="delete_customer_title">Eliminar Cliente</string>
     <string name="delete_customer_confirm_format">¿Estás seguro de que deseas eliminar a %1$s?</string>
     <string name="delete_customer_has_debt_warning">Advertencia: Este cliente tiene un saldo pendiente de $%1$s.</string>
@@ -921,6 +928,7 @@
     <string name="shift_total_tickets">Total tickets emitidos:</string>
     <string name="shift_credit_sales">Crédito:</string>
     <string name="counted_cash_label">Efectivo contado en caja</string>
+    <string name="counted_cash_limit_error">Ingresa un monto válido entre $0.00 y $%1$s.</string>
     <string name="difference_balanced">Todo correcto</string>
     <string name="difference_surplus">Sobrante: +%1$s</string>
     <string name="difference_shortage">Faltante: -%1$s</string>
