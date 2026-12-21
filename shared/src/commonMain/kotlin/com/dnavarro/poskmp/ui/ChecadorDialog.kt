@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -56,7 +58,10 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -691,10 +696,9 @@ fun ChecadorScreen(
     var checadorQuantity by remember { mutableDoubleStateOf(1.0) }
 
     val focusRequester = remember { FocusRequester() }
-    var isHiddenInputFocused by remember { mutableStateOf(false) }
-    var isIdleInputFocused by remember { mutableStateOf(false) }
-    val isResultView = searchedProduct != null || hasSearched
-    val isCurrentInputFocused = if (isResultView) isHiddenInputFocused else isIdleInputFocused
+    var isInputFocused by remember { mutableStateOf(false) }
+    val windowInfo = LocalWindowInfo.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
 
     var displayDateText by remember(currentDateText) { mutableStateOf(currentDateText.ifEmpty { formatCurrentDate() }) }
@@ -750,21 +754,16 @@ fun ChecadorScreen(
         }
     }
 
-    // Keep focus on the active barcode input field whenever the camera scanner is not active
-    LaunchedEffect(showCameraScanner, isResultView, isCurrentInputFocused, refocusTrigger) {
-        if (isResultView) {
-            isIdleInputFocused = false
-        } else {
-            isHiddenInputFocused = false
-        }
+    // Keep focus on the persistent barcode input field whenever the camera scanner is not active
+    LaunchedEffect(showCameraScanner, isInputFocused, windowInfo.isWindowFocused, refocusTrigger) {
         if (!showCameraScanner) {
-            if (!isCurrentInputFocused || refocusTrigger > 0) {
+            if (!isInputFocused || windowInfo.isWindowFocused || refocusTrigger > 0) {
                 try {
                     focusRequester.requestFocus()
                 } catch (_: Exception) {
                 }
             }
-            while (isActive && !isCurrentInputFocused) {
+            while (isActive && !isInputFocused) {
                 delay(100.milliseconds)
                 try {
                     focusRequester.requestFocus()
@@ -815,7 +814,14 @@ fun ChecadorScreen(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .clickable { focusRequester.requestFocus() }
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        try {
+                            focusRequester.requestFocus()
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.type == KeyEventType.KeyDown &&
                         (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
@@ -831,20 +837,18 @@ fun ChecadorScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Hidden but always-focused Input TextField to process scanner/keyboard input seamlessly
-            if (searchedProduct != null || hasSearched) {
-                BasicTextField(
-                    state = barcodeState,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Search),
-                    onKeyboardAction = { performSearch() },
-                    modifier = Modifier
-                        .size(1.dp)
-                        .alpha(0.01f)
-                        .focusRequester(focusRequester)
-                        .onFocusChanged { isHiddenInputFocused = it.isFocused }
-                )
-            }
+            // Single persistent, always-mounted BasicTextField so focus is never lost across idle <-> result transitions
+            BasicTextField(
+                state = barcodeState,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Search),
+                onKeyboardAction = { performSearch() },
+                modifier = Modifier
+                    .size(1.dp)
+                    .alpha(0.01f)
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { isInputFocused = it.isFocused }
+            )
 
             Column(
                 modifier = Modifier
@@ -1036,53 +1040,54 @@ fun ChecadorScreen(
                                         }
                                     }
 
-                                    // Visual input field for on-screen typing if needed
-                                    BasicTextField(
-                                        state = barcodeState,
-                                        lineLimits = TextFieldLineLimits.SingleLine,
-                                        textStyle = TextStyle(
-                                            fontFamily = googleFlexNumeric,
-                                            color = foregroundColor,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            textAlign = TextAlign.Center
-                                        ),
-                                        cursorBrush = SolidColor(foregroundColor),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Search),
-                                        onKeyboardAction = { performSearch() },
-                                        decorator = { innerTextField ->
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(52.dp)
-                                                    .background(
-                                                        color = Color.White.copy(alpha = 0.15f),
-                                                        shape = RoundedCornerShape(14.dp)
-                                                    )
-                                                    .border(
-                                                        width = 1.dp,
-                                                        color = Color.White.copy(alpha = 0.25f),
-                                                        shape = RoundedCornerShape(14.dp)
-                                                    )
-                                                    .padding(horizontal = 20.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (barcodeState.text.isEmpty()) {
-                                                    Text(
-                                                        text = "Acerca el código de barras al escáner...",
-                                                        fontSize = 16.sp,
-                                                        color = foregroundColor.copy(alpha = 0.6f),
-                                                        textAlign = TextAlign.Center,
-                                                        style = MaterialTheme.typography.bodyLarge
-                                                    )
-                                                }
-                                                innerTextField()
-                                            }
-                                        },
+                                    // Visual input display synced with the persistent always-focused BasicTextField
+                                    Box(
                                         modifier = Modifier
-                                            .focusRequester(focusRequester)
-                                            .onFocusChanged { isIdleInputFocused = it.isFocused }
-                                    )
+                                            .fillMaxWidth()
+                                            .height(52.dp)
+                                            .background(
+                                                color = Color.White.copy(alpha = 0.15f),
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                color = Color.White.copy(alpha = 0.25f),
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            .pointerInput(Unit) {
+                                                detectTapGestures {
+                                                    try {
+                                                        focusRequester.requestFocus()
+                                                    } catch (_: Exception) {
+                                                    }
+                                                    keyboardController?.show()
+                                                }
+                                            }
+                                            .padding(horizontal = 20.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val currentBarcodeText = barcodeState.text.toString()
+                                        if (currentBarcodeText.isEmpty()) {
+                                            Text(
+                                                text = "Acerca el código de barras al escáner...",
+                                                fontSize = 16.sp,
+                                                color = foregroundColor.copy(alpha = 0.6f),
+                                                textAlign = TextAlign.Center,
+                                                style = MaterialTheme.typography.bodyLarge
+                                            )
+                                        } else {
+                                            Text(
+                                                text = currentBarcodeText,
+                                                fontFamily = googleFlexNumeric,
+                                                color = foregroundColor,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1110,11 +1115,13 @@ fun ChecadorScreen(
                         style = MaterialTheme.typography.headlineMedium.copy(
                             fontWeight = FontWeight.Bold
                         ),
-                        modifier = Modifier.clickable {
-                            if (onNavigateToAjustes != null) {
-                                onNavigateToAjustes()
+                        modifier = Modifier
+                            .focusProperties { canFocus = false }
+                            .clickable {
+                                if (onNavigateToAjustes != null) {
+                                    onNavigateToAjustes()
+                                }
                             }
-                        }
                     )
                 }
             }

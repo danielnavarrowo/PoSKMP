@@ -603,6 +603,7 @@ fun App(
                                                     showPriceCheckerDialog = true
                                                 } else {
                                                     navigateTo(AppRoute.Checador)
+                                                    checadorRefocusTrigger++
                                                 }
                                                 true
                                             }
