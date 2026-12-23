@@ -16,7 +16,8 @@ expect fun PlatformBarcodeScanner(
     onQuantityChange: ((Double) -> Unit)? = null,
     isChecadorMode: Boolean = false,
     prioritizeDeliveryPrice: Boolean = false,
-    onEditProduct: ((Products) -> Unit)? = null
+    onEditProduct: ((Products) -> Unit)? = null,
+    onGoToCart: (() -> Unit)? = null
 )
 
 expect fun isCameraScannerAvailable(): Boolean

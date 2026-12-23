@@ -18,7 +18,8 @@ actual fun PlatformBarcodeScanner(
     onQuantityChange: ((Double) -> Unit)?,
     isChecadorMode: Boolean,
     prioritizeDeliveryPrice: Boolean,
-    onEditProduct: ((Products) -> Unit)?
+    onEditProduct: ((Products) -> Unit)?,
+    onGoToCart: (() -> Unit)?
 ) {
     // No-op on JVM/Desktop target
 }

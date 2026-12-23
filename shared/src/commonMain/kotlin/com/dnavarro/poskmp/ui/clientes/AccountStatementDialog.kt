@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,7 +57,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dnavarro.poskmp.domain.model.AccountStatementItem
 import com.dnavarro.poskmp.domain.model.AccountStatementType
@@ -90,6 +88,8 @@ import poskmp.shared.generated.resources.statement_running_balance_format
 import poskmp.shared.generated.resources.statement_summary_balance
 import poskmp.shared.generated.resources.statement_title_format
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
+import com.dnavarro.poskmp.ui.components.AppDialog
 
 @Composable
 fun AccountStatementDialog(
@@ -116,7 +116,7 @@ fun AccountStatementDialog(
         }
     }
 
-    Dialog(
+    AppDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
@@ -399,7 +399,7 @@ fun AccountStatementDialog(
             }
         }
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { paymentToDelete = null },
             modifier = Modifier
                 .widthIn(max = 440.dp)

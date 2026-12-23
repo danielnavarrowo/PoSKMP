@@ -53,7 +53,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -67,7 +66,6 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.toShape
@@ -169,6 +167,8 @@ import poskmp.shared.generated.resources.tab_ticket
 import poskmp.shared.generated.resources.view_ticket_fab
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppDropdownMenu
+import com.dnavarro.poskmp.ui.components.AppTooltipBox
 
 private const val SEARCH_DEBOUNCE_MILLIS = 300L
 
@@ -641,7 +641,7 @@ fun CatalogSection(
                     Spacer(modifier = Modifier.width(6.dp))
 
                     Box {
-                        TooltipBox(
+                        AppTooltipBox(
                             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                                 TooltipAnchorPosition.Below,
                                 4.dp
@@ -1236,7 +1236,7 @@ private fun ProductContextMenu(
         }
     }
 
-    DropdownMenu(
+    AppDropdownMenu(
         expanded = expanded,
         shape = ShapeDefaults.cardShape,
         onDismissRequest = onDismissRequest,

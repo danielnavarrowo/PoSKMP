@@ -25,7 +25,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -88,6 +87,7 @@ import poskmp.shared.generated.resources.pin_placeholder
 import poskmp.shared.generated.resources.settings
 import poskmp.shared.generated.resources.warning
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppExposedDropdownMenu
 
 @Composable
 fun OpenShiftView(
@@ -296,7 +296,7 @@ fun OpenShiftView(
                             )
                         )
 
-                        ExposedDropdownMenu(
+                        AppExposedDropdownMenu(
                             expanded = isDropdownExpanded,
                             onDismissRequest = { isDropdownExpanded = false }
                         ) {

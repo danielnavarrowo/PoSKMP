@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import com.dnavarro.poskmp.theme.ShapeDefaults
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
@@ -79,6 +78,7 @@ import poskmp.shared.generated.resources.transfer_beneficiary_label
 import poskmp.shared.generated.resources.transfer_clabe_label
 import poskmp.shared.generated.resources.transfer_info_title
 import poskmp.shared.generated.resources.transfer_no_data_configured
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
 
 
 @Composable
@@ -121,7 +121,7 @@ fun RecordPaymentDialog(
         }
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismissRequest,
         modifier = Modifier
             .widthIn(max = 500.dp)

@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import com.dnavarro.poskmp.theme.ShapeDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +62,7 @@ import poskmp.shared.generated.resources.field_customer_credit_limit_hint
 import poskmp.shared.generated.resources.field_customer_name
 import poskmp.shared.generated.resources.field_customer_notes
 import poskmp.shared.generated.resources.*
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
 
 @Composable
 fun CustomerFormDialog(
@@ -170,7 +170,7 @@ fun CustomerFormDialog(
         }
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismissRequest,
         modifier = Modifier
             .widthIn(max = 500.dp)

@@ -84,7 +84,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dnavarro.poskmp.data.SettingsRepository
@@ -121,6 +120,7 @@ import poskmp.shared.generated.resources.edit
 import poskmp.shared.generated.resources.edit_desc
 import poskmp.shared.generated.resources.flash_off
 import poskmp.shared.generated.resources.flash_on
+import poskmp.shared.generated.resources.go_to_cart_button
 import poskmp.shared.generated.resources.grant_permission_button
 import poskmp.shared.generated.resources.header_delivery_price
 import poskmp.shared.generated.resources.header_pieces
@@ -131,10 +131,12 @@ import poskmp.shared.generated.resources.pieces_count_label
 import poskmp.shared.generated.resources.price_per_piece_short_fmt
 import poskmp.shared.generated.resources.product_added_message
 import poskmp.shared.generated.resources.remove
+import poskmp.shared.generated.resources.shopping_cart
 import poskmp.shared.generated.resources.torch_desc
 import poskmp.shared.generated.resources.wholesale
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppDialog
 
     @Suppress("SameReturnValue")
 actual fun isCameraScannerAvailable(): Boolean = true
@@ -152,11 +154,12 @@ actual fun PlatformBarcodeScanner(
     onQuantityChange: ((Double) -> Unit)?,
     isChecadorMode: Boolean,
     prioritizeDeliveryPrice: Boolean,
-    onEditProduct: ((Products) -> Unit)?
+    onEditProduct: ((Products) -> Unit)?,
+    onGoToCart: (() -> Unit)?
 ) {
     val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
 
-    Dialog(
+    AppDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(
             dismissOnBackPress = true,
@@ -179,7 +182,8 @@ actual fun PlatformBarcodeScanner(
                     onQuantityChange = onQuantityChange,
                     isChecadorMode = isChecadorMode,
                     prioritizeDeliveryPrice = prioritizeDeliveryPrice,
-                    onEditProduct = onEditProduct
+                    onEditProduct = onEditProduct,
+                    onGoToCart = onGoToCart
                 )
             } else {
                 PermissionRationaleScreen(
@@ -204,7 +208,8 @@ fun CameraPreviewScreen(
     onQuantityChange: ((Double) -> Unit)? = null,
     isChecadorMode: Boolean = false,
     prioritizeDeliveryPrice: Boolean = false,
-    onEditProduct: ((Products) -> Unit)? = null
+    onEditProduct: ((Products) -> Unit)? = null,
+    onGoToCart: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
@@ -821,6 +826,34 @@ fun CameraPreviewScreen(
                                             }
                                         },
                                         { _ -> }
+                                    )
+                                }
+                            }
+
+                            if (onGoToCart != null && !isChecadorMode) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Button(
+                                    onClick = onGoToCart,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.shopping_cart),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(Res.string.go_to_cart_button),
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }

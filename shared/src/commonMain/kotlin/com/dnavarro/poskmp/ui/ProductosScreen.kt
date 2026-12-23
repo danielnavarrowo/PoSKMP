@@ -72,7 +72,6 @@ import androidx.compose.material3.LargeExtendedFloatingActionButton
 import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -246,6 +245,7 @@ import poskmp.shared.generated.resources.unselect_product_desc
 import poskmp.shared.generated.resources.wholesale
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppModalBottomSheet
 
 enum class ProductSortField {
     CODIGO, NOMBRE, CATEGORIA, PIEZAS, COSTO, MAYOREO, PRECIO, DOMICILIO, MARGEN_VENTA, MARGEN_MAYOREO, MARGEN_DOMICILIO, VENTAS_TOTALES, ULTIMA_VENTA, FECHA_CREACION, FECHA_ACTUALIZACION
@@ -1549,7 +1549,7 @@ fun ProductFilterAndSortBottomSheet(
     val coroutineScope = rememberCoroutineScope()
     var isDismissing by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

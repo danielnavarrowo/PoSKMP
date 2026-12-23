@@ -55,6 +55,8 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import poskmp.shared.generated.resources.*
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
+import com.dnavarro.poskmp.ui.components.AppExposedDropdownMenu
 
 enum class BulkProductOperation(val titleRes: StringResource) {
     CHANGE_PRICES(Res.string.bulk_op_change_prices_title),
@@ -811,7 +813,7 @@ fun BulkProductModificationDialog(
         if (selectedProducts.isEmpty()) onApply(modification) else previewModification = modification
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = {
             if (!isProcessing) {
                 onDismiss()
@@ -1023,7 +1025,7 @@ fun BulkProductModificationDialog(
                                 singleLine = true
                             )
                             if (filteredCategories.isNotEmpty() || (categoryText.trim().isNotEmpty() && !allCategories.any { it.equals(categoryText.trim(), ignoreCase = true) })) {
-                                ExposedDropdownMenu(
+                                AppExposedDropdownMenu(
                                     expanded = categoryDropdownExpanded && !isProcessing,
                                     onDismissRequest = { categoryDropdownExpanded = false }
                                 ) {

@@ -15,7 +15,6 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
@@ -112,7 +111,7 @@ fun DesktopTitleBar(
             ) {
                 // Última Venta Info
                 lastSale?.takeIf { !it.isCancelled }?.let { sale ->
-                    TooltipBox(
+                    AppTooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(tooltipAnchorPosition),
                         tooltip = {
                             PlainTooltip {
@@ -170,7 +169,7 @@ fun DesktopTitleBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                 // Minimize Button
-                TooltipBox(
+                AppTooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(tooltipAnchorPosition),
                     tooltip = {
                         PlainTooltip {
@@ -192,7 +191,7 @@ fun DesktopTitleBar(
                 }
 
                 // Close Button
-                TooltipBox(
+                AppTooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(tooltipAnchorPosition),
                     tooltip = {
                         PlainTooltip {

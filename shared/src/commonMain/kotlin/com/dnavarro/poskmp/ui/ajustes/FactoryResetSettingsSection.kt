@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -50,6 +49,7 @@ import poskmp.shared.generated.resources.factory_reset_in_progress
 import poskmp.shared.generated.resources.factory_reset_success
 import poskmp.shared.generated.resources.factory_reset_title
 import poskmp.shared.generated.resources.warning
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
 
 @Composable
 fun FactoryResetSettingsSection(
@@ -141,7 +141,7 @@ fun FactoryResetSettingsSection(
     }
 
     if (showConfirmDialog) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = {
                 if (!isResettingApp) {
                     showConfirmDialog = false

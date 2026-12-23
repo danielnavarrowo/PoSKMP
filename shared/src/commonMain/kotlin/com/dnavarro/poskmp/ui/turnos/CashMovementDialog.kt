@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.dnavarro.poskmp.theme.ShapeDefaults
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +72,7 @@ import poskmp.shared.generated.resources.shift_movement_exit_badge
 import poskmp.shared.generated.resources.shift_movement_no_reason
 import poskmp.shared.generated.resources.shift_movements_history_title
 import poskmp.shared.generated.resources.warning
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
 
 @Composable
 fun CashMovementDialog(
@@ -117,7 +117,7 @@ fun CashMovementDialog(
         }
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier
             .widthIn(max = 480.dp)

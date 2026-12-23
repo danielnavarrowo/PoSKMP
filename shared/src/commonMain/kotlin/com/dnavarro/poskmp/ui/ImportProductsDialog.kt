@@ -49,7 +49,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dnavarro.poskmp.data.ProductRepository
 import com.dnavarro.poskmp.db.Products
@@ -119,6 +118,7 @@ import poskmp.shared.generated.resources.next_button
 import poskmp.shared.generated.resources.no_category
 import poskmp.shared.generated.resources.upload
 import poskmp.shared.generated.resources.warning
+import com.dnavarro.poskmp.ui.components.AppDialog
 
 @Composable
 fun ImportProductsDialog(
@@ -153,7 +153,7 @@ fun ImportProductsDialog(
 
     val isWideStep = currentStep == 2 || (currentStep == 4 && (failedProductsList.isNotEmpty() || modifiedProductsList.isNotEmpty()))
 
-    Dialog(
+    AppDialog(
         onDismissRequest = { if (!isProcessing) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {

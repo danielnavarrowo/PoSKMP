@@ -45,7 +45,6 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.rememberTooltipState
@@ -142,6 +141,7 @@ import poskmp.shared.generated.resources.wholesale_ticket_hotkey
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppTooltipBox
 
 @Composable
 fun TicketSection(
@@ -246,7 +246,7 @@ fun TicketSection(
                 val isItemDiscounted =
                     currentSelectedItem?.let { it.product.precio != it.originalPrice }
                         ?: false
-                TooltipBox(
+                AppTooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                         TooltipAnchorPosition.Below,
                         4.dp
@@ -276,7 +276,7 @@ fun TicketSection(
 
                 // Precio / descuento por ticket (Shift+F11)
                 val isTicketDiscounted = cartItems.any { it.product.precio != it.originalPrice }
-                TooltipBox(
+                AppTooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                         TooltipAnchorPosition.Below,
                         4.dp
@@ -305,7 +305,7 @@ fun TicketSection(
                 }
 
                 // Deshacer (Undo)
-                TooltipBox(
+                AppTooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                         TooltipAnchorPosition.Below,
                         4.dp
@@ -329,7 +329,7 @@ fun TicketSection(
                 }
 
                 // Pausar ticket (Hold)
-                TooltipBox(
+                AppTooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                         TooltipAnchorPosition.Below,
                         4.dp
@@ -354,7 +354,7 @@ fun TicketSection(
 
                 // Limpiar carrito (Clear)
                 if (cartItems.isNotEmpty()) {
-                    TooltipBox(
+                    AppTooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                             TooltipAnchorPosition.Below,
                             4.dp

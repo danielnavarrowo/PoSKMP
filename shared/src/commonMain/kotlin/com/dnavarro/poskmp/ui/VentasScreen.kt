@@ -37,7 +37,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -45,9 +44,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -115,7 +112,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
@@ -296,6 +292,10 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
+import com.dnavarro.poskmp.ui.components.AppDatePickerDialog
+import com.dnavarro.poskmp.ui.components.AppDialog
+import com.dnavarro.poskmp.ui.components.AppExposedDropdownMenu
 
 @Serializable
 sealed interface VentasSubRoute : NavKey {
@@ -1043,7 +1043,7 @@ private fun DateRangePickerDialog(
         }
     }
 
-    DatePickerDialog(
+    AppDatePickerDialog(
         onDismissRequest = onDismissRequest,
         shape = ShapeDefaults.cardShape,
         colors = DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
@@ -1319,7 +1319,7 @@ private fun ShiftFilterDropdown(
                 }
         )
 
-        ExposedDropdownMenu(
+        AppExposedDropdownMenu(
             expanded = shiftDropdownExpanded,
             onDismissRequest = { shiftDropdownExpanded = false }
         ) {
@@ -1686,7 +1686,7 @@ internal fun SaleDetailDialog(
         }
     }
 
-    Dialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
@@ -2317,7 +2317,7 @@ internal fun CancelSaleConfirmationDialog(
         }
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = {
             if (!isCancelling) onDismiss()
         },

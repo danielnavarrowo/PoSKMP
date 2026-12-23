@@ -36,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
@@ -115,6 +114,7 @@ import poskmp.shared.generated.resources.ticket_folio_format
 import poskmp.shared.generated.resources.ticket_items_and_method
 import poskmp.shared.generated.resources.ticket_profit_label
 import poskmp.shared.generated.resources.title_recent_sales_history
+import com.dnavarro.poskmp.ui.components.AppModalBottomSheet
 
 enum class SaleSortField(val label: String) {
     TIME("Fecha y hora"),
@@ -621,7 +621,7 @@ fun SaleFilterBottomSheet(
     val coroutineScope = rememberCoroutineScope()
     var isDismissing by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

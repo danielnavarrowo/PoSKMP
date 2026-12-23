@@ -50,7 +50,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dnavarro.poskmp.domain.model.Customer
 import com.dnavarro.poskmp.domain.model.CustomerDiscountType
@@ -76,6 +75,7 @@ import poskmp.shared.generated.resources.search
 import poskmp.shared.generated.resources.search_customer_placeholder
 import poskmp.shared.generated.resources.select_customer_dialog_title
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppDialog
 
 @Composable
 fun CustomerSelectionDialog(
@@ -161,7 +161,7 @@ fun CustomerSelectionDialog(
         }
     }
 
-    Dialog(
+    AppDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {

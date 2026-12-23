@@ -74,7 +74,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dnavarro.poskmp.data.ProductRepository
@@ -119,6 +118,7 @@ import poskmp.shared.generated.resources.warning
 import poskmp.shared.generated.resources.wholesale
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import com.dnavarro.poskmp.ui.components.AppDialog
 
 @Composable
 fun ChecadorContent(
@@ -645,7 +645,7 @@ fun ChecadorDialog(
             prioritizeDeliveryPrice = prioritizeDeliveryPrice
         )
     } else {
-        Dialog(
+        AppDialog(
             onDismissRequest = onDismiss,
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {

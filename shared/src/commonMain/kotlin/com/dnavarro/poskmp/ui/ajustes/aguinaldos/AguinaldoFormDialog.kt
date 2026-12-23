@@ -79,7 +79,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dnavarro.poskmp.data.AguinaldoPictureLoader
 import com.dnavarro.poskmp.db.Products
@@ -161,6 +160,7 @@ import poskmp.shared.generated.resources.search
 import poskmp.shared.generated.resources.trash
 import poskmp.shared.generated.resources.warning
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppDialog
 
 @Composable
 fun AguinaldoFormDialog(
@@ -215,7 +215,7 @@ fun AguinaldoFormDialog(
         }
     }
 
-    Dialog(
+    AppDialog(
         onDismissRequest = { if (!uiState.isSaving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {

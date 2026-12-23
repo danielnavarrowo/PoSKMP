@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,6 +85,7 @@ import poskmp.shared.generated.resources.update_notes_title
 import poskmp.shared.generated.resources.updates_section_subtitle
 import poskmp.shared.generated.resources.updates_section_title
 import poskmp.shared.generated.resources.upload
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
 
 @Composable
 fun AboutSettingsSection(
@@ -592,7 +592,7 @@ fun AboutSettingsSection(
         val isDownloading = downloadState is UpdateDownloadState.Downloading
         val isInstalling = downloadState is UpdateDownloadState.Installing
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = {
                 if (!isDownloading && !isInstalling) {
                     onDismissUpdateResult()

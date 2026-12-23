@@ -54,7 +54,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dnavarro.poskmp.data.AguinaldoPictureLoader
 import com.dnavarro.poskmp.domain.model.AguinaldoPicture
@@ -85,6 +84,7 @@ import poskmp.shared.generated.resources.close_button
 import poskmp.shared.generated.resources.share
 import poskmp.shared.generated.resources.sync
 import poskmp.shared.generated.resources.warning
+import com.dnavarro.poskmp.ui.components.AppDialog
 
 sealed interface AguinaldoPictureSource {
     val key: String
@@ -363,7 +363,7 @@ fun AguinaldoPictureViewerDialog(
         ?: stringResource(Res.string.aguinaldo_picture_viewer_title)
     val swipeEnabled = remember { isAndroid() } && capped.size > 1
 
-    Dialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {

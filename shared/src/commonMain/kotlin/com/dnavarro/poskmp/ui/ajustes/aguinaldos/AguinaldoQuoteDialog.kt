@@ -46,7 +46,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dnavarro.poskmp.data.AguinaldoPictureLoader
 import com.dnavarro.poskmp.domain.model.AguinaldoQuote
@@ -96,6 +95,7 @@ import poskmp.shared.generated.resources.save
 import poskmp.shared.generated.resources.share
 import poskmp.shared.generated.resources.shopping_cart
 import poskmp.shared.generated.resources.warning
+import com.dnavarro.poskmp.ui.components.AppDialog
 
 @Composable
 fun AguinaldoQuoteDialog(
@@ -119,7 +119,7 @@ fun AguinaldoQuoteDialog(
         AguinaldoQuoteTab.RECEIPT to stringResource(Res.string.aguinaldo_quote_receipt_tab)
     )
 
-    Dialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {

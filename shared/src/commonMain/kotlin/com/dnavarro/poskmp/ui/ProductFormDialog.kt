@@ -25,13 +25,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -42,7 +40,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -156,6 +153,9 @@ import poskmp.shared.generated.resources.wholesale_margin_label
 import poskmp.shared.generated.resources.wholesale_price
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
+import com.dnavarro.poskmp.ui.components.AppExposedDropdownMenu
+import com.dnavarro.poskmp.ui.components.AppModalBottomSheet
 
 private fun formatNumber(value: Double): String {
     val rounded = (value * 100.0).roundToLong() / 100.0
@@ -1635,7 +1635,7 @@ fun ProductFormDialog(
                         )
                     })
                 ) {
-                    ExposedDropdownMenu(
+                    AppExposedDropdownMenu(
                         expanded = categoryDropdownExpanded,
                         onDismissRequest = { categoryDropdownExpanded = false }
                     ) {
@@ -2058,7 +2058,7 @@ fun ProductFormDialog(
         val coroutineScope = rememberCoroutineScope()
         var isDismissing by remember { mutableStateOf(false) }
 
-        ModalBottomSheet(
+        AppModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = sheetState,
             sheetMaxWidth = 1120.dp,
@@ -2132,7 +2132,7 @@ fun ProductFormDialog(
             }
         }
     } else {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = onDismiss,
             properties = DialogProperties(usePlatformDefaultWidth = false),
             modifier = Modifier

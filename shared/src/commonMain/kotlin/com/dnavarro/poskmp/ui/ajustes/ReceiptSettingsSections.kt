@@ -19,7 +19,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -107,6 +106,7 @@ import poskmp.shared.generated.resources.transfer_clabe_placeholder
 import poskmp.shared.generated.resources.transfer_settings_section_subtitle
 import poskmp.shared.generated.resources.transfer_settings_section_title
 import kotlin.math.roundToInt
+import com.dnavarro.poskmp.ui.components.AppExposedDropdownMenu
 
 @Composable
 fun StoreInfoSettingsSection(
@@ -872,7 +872,7 @@ private fun ReceiptDropdown(
                     }
                 }
         )
-        ExposedDropdownMenu(
+        AppExposedDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false }
         ) {

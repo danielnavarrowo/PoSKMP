@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -53,7 +52,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuite
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
@@ -141,7 +139,10 @@ import com.dnavarro.poskmp.ui.VentaScreen
 import com.dnavarro.poskmp.ui.VentasScreen
 import com.dnavarro.poskmp.ui.ajustes.AjustesViewModel
 import com.dnavarro.poskmp.ui.clientes.ClientesViewModel
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
+import com.dnavarro.poskmp.ui.components.AppTooltipBox
 import com.dnavarro.poskmp.ui.components.DesktopTitleBar
+import com.dnavarro.poskmp.ui.components.LocalAppDensity
 import com.dnavarro.poskmp.ui.isCameraScannerAvailable
 import com.dnavarro.poskmp.ui.productos.ProductosViewModel
 import com.dnavarro.poskmp.ui.turnos.CashMovementDialogs
@@ -531,6 +532,7 @@ fun App(
 
     CompositionLocalProvider(
         LocalDensity provides customDensity,
+        LocalAppDensity provides customDensity,
         LocalNavigationEventDispatcherOwner provides eventDispatcherOwner
     ) {
         AppTheme(
@@ -1015,7 +1017,7 @@ fun App(
                                                         )
                                                     }
                                                 } else {
-                                                    TooltipBox(
+                                                    AppTooltipBox(
                                                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                                                             TooltipAnchorPosition.Above,
                                                             4.dp
@@ -1083,7 +1085,7 @@ fun App(
                                                             )
                                                         }
                                                     } else {
-                                                        TooltipBox(
+                                                        AppTooltipBox(
                                                             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                                                                 TooltipAnchorPosition.Above,
                                                                 4.dp
@@ -1155,7 +1157,7 @@ fun App(
                                                             )
                                                         }
                                                     } else {
-                                                        TooltipBox(
+                                                        AppTooltipBox(
                                                             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                                                                 TooltipAnchorPosition.Above,
                                                                 4.dp
@@ -1221,7 +1223,7 @@ fun App(
                                                             )
                                                         }
                                                     } else {
-                                                        TooltipBox(
+                                                        AppTooltipBox(
                                                             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                                                                 TooltipAnchorPosition.Above,
                                                                 4.dp
@@ -1295,7 +1297,7 @@ fun App(
                                                                 )
                                                             }
                                                         } else {
-                                                            TooltipBox(
+                                                            AppTooltipBox(
                                                                 positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                                                                     TooltipAnchorPosition.Above,
                                                                     4.dp
@@ -1416,7 +1418,7 @@ fun App(
                                                         }
                                                     }
 
-                                                    TooltipBox(
+                                                    AppTooltipBox(
                                                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                                                             TooltipAnchorPosition.Above
                                                         ),
@@ -1643,7 +1645,7 @@ fun App(
                             ExitProgressStep.IDLE -> stringResource(Res.string.exit_backup_sync_dialog_title)
                         }
 
-                        AlertDialog(
+                        AppAlertDialog(
                             onDismissRequest = {},
                             modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
                             shape = ShapeDefaults.cardShape,

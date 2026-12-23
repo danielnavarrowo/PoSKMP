@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -124,6 +123,7 @@ import poskmp.shared.generated.resources.payments
 import poskmp.shared.generated.resources.person
 import poskmp.shared.generated.resources.search_customer_placeholder
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
 
 @Composable
 fun ClientesScreen(
@@ -705,7 +705,7 @@ fun ClientesContent(
             }
         }
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = onDismissDeleteConfirm,
             modifier = Modifier
                 .widthIn(max = 440.dp)

@@ -26,13 +26,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -152,6 +150,8 @@ import poskmp.shared.generated.resources.time_picker_select_light_start_title
 import poskmp.shared.generated.resources.undo
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
+import com.dnavarro.poskmp.ui.components.AppExposedDropdownMenu
 
 data class PresetColorItem(
     val color: Color,
@@ -708,7 +708,7 @@ fun AppearanceSettingsSection(
                                     }
                             )
 
-                            ExposedDropdownMenu(
+                            AppExposedDropdownMenu(
                                 expanded = expandedPaletteStyle,
                                 onDismissRequest = { expandedPaletteStyle = false }
                             ) {
@@ -852,7 +852,7 @@ fun AppearanceSettingsSection(
 
     // Palette Style Description Dialog
     styleForDescriptionDialog?.let { style ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { styleForDescriptionDialog = null },
             modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
             shape = ShapeDefaults.cardShape,
@@ -928,7 +928,7 @@ fun AppearanceSettingsSection(
             )
         }
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { activeTimePickerTarget = null },
             properties = DialogProperties(usePlatformDefaultWidth = false),
             modifier = Modifier

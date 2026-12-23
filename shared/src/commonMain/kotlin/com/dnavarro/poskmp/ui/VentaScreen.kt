@@ -31,13 +31,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -52,11 +53,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.layout.AnimatedPane
@@ -216,6 +219,8 @@ import poskmp.shared.generated.resources.weight_kg_label
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
+import com.dnavarro.poskmp.ui.components.AppModalBottomSheet
 
 enum class PriceTier {
     RETAIL,
@@ -1282,7 +1287,7 @@ fun VentaScreen(
             showWeightDialogForProduct = null
         }
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showWeightDialogForProduct = null },
             modifier = Modifier
                 .widthIn(max = if (isCompact) 460.dp else 680.dp)
@@ -1553,8 +1558,10 @@ fun VentaScreen(
             mixedCreditState.clearText()
             checkoutError = null
             pendingHighPaymentPrintReceipt = null
-            delay(50.milliseconds)
-            checkoutFocusRequester.requestFocus()
+            if (!isAndroid()) {
+                delay(50.milliseconds)
+                checkoutFocusRequester.requestFocus()
+            }
         }
 
         val paymentText = paymentAmountInput.text.toString()
@@ -1711,47 +1718,8 @@ fun VentaScreen(
             }
         }
 
-        AlertDialog(
-            onDismissRequest = { showCheckoutDialog = false },
-            modifier = Modifier
-                .widthIn(max = 720.dp)
-                .fillMaxWidth()
-                .then(
-                if (!isAndroid()) {
-                    Modifier
-                        .focusable()
-                        .onPreviewKeyEvent { keyEvent ->
-                            keyEvent.type == KeyEventType.KeyDown && when (keyEvent.key) {
-                                Key.F1 -> {
-                                    if (isCheckoutValid && !requiresHighPaymentConfirmation) {
-                                        executeCheckout(true)
-                                        true
-                                    } else false
-                                }
-
-                                Key.F2 -> {
-                                    if (isCheckoutValid && !requiresHighPaymentConfirmation) {
-                                        executeCheckout(false)
-                                        true
-                                    } else false
-                                }
-
-                                Key.Enter, Key.NumPadEnter -> {
-                                    if (isCheckoutValid && !requiresHighPaymentConfirmation) {
-                                        executeCheckout(true)
-                                        true
-                                    } else false
-                                }
-                                else -> false
-                            }
-                        }
-                } else Modifier
-            ),
-            shape = ShapeDefaults.cardShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-            title = { Text(stringResource(Res.string.checkout_sale_title), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val checkoutContent: @Composable (modifier: Modifier, onDismiss: () -> Unit) -> Unit = { contentModifier, onDismiss ->
+            Column(modifier = contentModifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
                     // Payment Method Choice Buttons (Row 1: Efectivo, Tarjeta, Transferencia | Row 2: Mixto, Crédito)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2161,7 +2129,7 @@ fun VentaScreen(
                                                     fontWeight = FontWeight.Bold
                                                 )
                                                 OutlinedButton(
-                                                    onClick = { showCheckoutDialog = false },
+                                                    onClick = onDismiss,
                                                     modifier = Modifier.align(Alignment.End),
                                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                                 ) {
@@ -2221,7 +2189,7 @@ fun VentaScreen(
                                             fontWeight = FontWeight.Bold
                                         )
                                         OutlinedButton(
-                                            onClick = { showCheckoutDialog = false },
+                                            onClick = onDismiss,
                                             modifier = Modifier.align(Alignment.End),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                         ) {
@@ -2397,48 +2365,220 @@ fun VentaScreen(
                             )
                         }
                     }
-                }
-            },
-            confirmButton = {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = { requestCheckout(false) },
-                        enabled = isCheckoutValid,
-                        shape = MaterialTheme.shapes.small
-                    ) {
-                        Text(
-                            if (isAndroid()) stringResource(Res.string.checkout_pay_without_print_button)
-                            else stringResource(Res.string.checkout_pay_without_print_button_desktop)
-                        )
+            }
+        }
+
+        if (isAndroid()) {
+            val sheetState = rememberBottomSheetState(
+                initialValue = SheetValue.Hidden,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+            )
+            var isDismissing by remember { mutableStateOf(false) }
+
+            val dismissSheet: () -> Unit = {
+                if (!isDismissing) {
+                    isDismissing = true
+                    coroutineScope.launch {
+                        try {
+                            sheetState.hide()
+                        } finally {
+                            if (!sheetState.isVisible) {
+                                showCheckoutDialog = false
+                            } else {
+                                isDismissing = false
+                            }
+                        }
                     }
-                    Button(
-                        onClick = { requestCheckout(true) },
-                        enabled = isCheckoutValid,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        shape = MaterialTheme.shapes.small
-                    ) {
-                        Text(
-                            if (isAndroid()) stringResource(Res.string.checkout_pay_and_print_button)
-                            else stringResource(Res.string.checkout_pay_and_print_button_desktop)
-                        )
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCheckoutDialog = false }) {
-                    Text(stringResource(Res.string.cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        )
+
+            LaunchedEffect(sheetState.currentValue) {
+                if (sheetState.currentValue == SheetValue.Expanded && selectedPaymentMethod == PaymentMethod.EFECTIVO) {
+                    delay(50.milliseconds)
+                    try {
+                        checkoutFocusRequester.requestFocus()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            AppModalBottomSheet(
+                onDismissRequest = { showCheckoutDialog = false },
+                sheetState = sheetState,
+                sheetMaxWidth = 720.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                PlatformBackHandler(enabled = sheetState.isVisible && !isDismissing) {
+                    dismissSheet()
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.checkout_sale_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        IconButton(onClick = dismissSheet) {
+                            Icon(
+                                painter = painterResource(Res.drawable.close),
+                                contentDescription = stringResource(Res.string.cancel),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                    ) {
+                        checkoutContent(
+                            Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            dismissSheet
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        if (maxWidth >= 420.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = { requestCheckout(false) },
+                                    enabled = isCheckoutValid,
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Text(stringResource(Res.string.checkout_pay_without_print_button))
+                                }
+                                Button(
+                                    onClick = { requestCheckout(true) },
+                                    enabled = isCheckoutValid,
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Text(stringResource(Res.string.checkout_pay_and_print_button))
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { requestCheckout(true) },
+                                    enabled = isCheckoutValid,
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Text(stringResource(Res.string.checkout_pay_and_print_button))
+                                }
+                                OutlinedButton(
+                                    onClick = { requestCheckout(false) },
+                                    enabled = isCheckoutValid,
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Text(stringResource(Res.string.checkout_pay_without_print_button))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            AppAlertDialog(
+                onDismissRequest = { showCheckoutDialog = false },
+                modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
+                    .focusable()
+                    .onPreviewKeyEvent { keyEvent ->
+                        keyEvent.type == KeyEventType.KeyDown && when (keyEvent.key) {
+                            Key.F1 -> {
+                                if (isCheckoutValid && !requiresHighPaymentConfirmation) {
+                                    executeCheckout(true)
+                                    true
+                                } else false
+                            }
+
+                            Key.F2 -> {
+                                if (isCheckoutValid && !requiresHighPaymentConfirmation) {
+                                    executeCheckout(false)
+                                    true
+                                } else false
+                            }
+
+                            Key.Enter, Key.NumPadEnter -> {
+                                if (isCheckoutValid && !requiresHighPaymentConfirmation) {
+                                    executeCheckout(true)
+                                    true
+                                } else false
+                            }
+                            else -> false
+                        }
+                    },
+                shape = ShapeDefaults.cardShape,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                title = { Text(stringResource(Res.string.checkout_sale_title), fontWeight = FontWeight.Bold) },
+                text = { checkoutContent(Modifier) { showCheckoutDialog = false } },
+                confirmButton = {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { requestCheckout(false) },
+                            enabled = isCheckoutValid,
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Text(stringResource(Res.string.checkout_pay_without_print_button_desktop))
+                        }
+                        Button(
+                            onClick = { requestCheckout(true) },
+                            enabled = isCheckoutValid,
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Text(stringResource(Res.string.checkout_pay_and_print_button_desktop))
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCheckoutDialog = false }) {
+                        Text(stringResource(Res.string.cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            )
+        }
 
         pendingHighPaymentPrintReceipt?.let { printReceipt ->
             val confirmPaid = if (selectedPaymentMethod == PaymentMethod.MIXTO) mCash else paymentAmount
             val confirmChange = if (selectedPaymentMethod == PaymentMethod.MIXTO) cambioMixto else change
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { pendingHighPaymentPrintReceipt = null },
                 shape = ShapeDefaults.cardShape,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -2497,7 +2637,7 @@ fun VentaScreen(
             unregisteredFocusRequester.requestFocus()
         }
 
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showUnregisteredDialog = false },
             modifier = Modifier
                 .widthIn(max = 480.dp)
@@ -2720,7 +2860,13 @@ fun VentaScreen(
             lastScannedQuantity = currentScannedQuantity,
             onUndo = handleUndoLastScan,
             onQuantityChange = handleQuantityChange,
-            prioritizeDeliveryPrice = uiState.prioritizeDeliveryPrice
+            prioritizeDeliveryPrice = uiState.prioritizeDeliveryPrice,
+            onGoToCart = {
+                showCameraScanner = false
+                lastScannedProduct = null
+                cameraScannerFeedback = null
+                viewModel.requestOpenTicketPane()
+            }
         )
     }
 

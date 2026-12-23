@@ -845,6 +845,10 @@ class VentaViewModel(
         }
     }
 
+    fun requestOpenTicketPane() {
+        _shouldOpenTicketPane.value = true
+    }
+
     fun consumeOpenTicketPane() {
         _shouldOpenTicketPane.value = false
     }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -71,6 +70,7 @@ import poskmp.shared.generated.resources.no_cashiers_found
 import poskmp.shared.generated.resources.person
 import poskmp.shared.generated.resources.save_cashier_button
 import poskmp.shared.generated.resources.warning
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
 
 @Composable
 fun CashierManagementSection(
@@ -340,7 +340,7 @@ fun CashierManagementSection(
 
     // Delete Confirmation Dialog
     if (deletingCashier != null) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { if (!isDeleting) deletingCashier = null },
             modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
             shape = ShapeDefaults.cardShape,
@@ -403,7 +403,7 @@ private fun CashierFormDialog(
     val pinText = pinState.text.toString()
     val isValid = nameText.isNotBlank() && pinText.length == 4 && pinText.all { it.isDigit() }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
         modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
         shape = ShapeDefaults.cardShape,

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import com.dnavarro.poskmp.theme.ShapeDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -56,6 +55,7 @@ import poskmp.shared.generated.resources.exit_dialog_waiting_backup
 import poskmp.shared.generated.resources.exit_with_open_shift_message
 import poskmp.shared.generated.resources.exit_with_open_shift_title
 import poskmp.shared.generated.resources.warning
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
 
 @Composable
 fun ExitWithOpenShiftDialog(
@@ -80,7 +80,7 @@ fun ExitWithOpenShiftDialog(
         }
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = { if (!isWaitingToExit) onCancel() },
         modifier = modifier
             .widthIn(max = 480.dp)

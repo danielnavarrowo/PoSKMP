@@ -26,7 +26,6 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.toShape
@@ -54,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dnavarro.poskmp.theme.ShapeDefaults
 import kotlinx.coroutines.delay
@@ -67,6 +65,8 @@ import poskmp.shared.generated.resources.close
 import poskmp.shared.generated.resources.close_button
 import kotlin.math.round
 import kotlin.time.Duration.Companion.milliseconds
+import com.dnavarro.poskmp.ui.components.AppDialog
+import com.dnavarro.poskmp.ui.components.AppTooltipBox
 
 private enum class CalcOperation(val symbol: String) {
     ADD("+"),
@@ -234,7 +234,7 @@ fun CalculatorDialog(
         } catch (_: Exception) {}
     }
 
-    Dialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
@@ -325,7 +325,7 @@ fun CalculatorDialog(
                         )
                     }
 
-                    TooltipBox(
+                    AppTooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                             TooltipAnchorPosition.Below,
                             4.dp

@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import com.dnavarro.poskmp.theme.ShapeDefaults
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -87,6 +86,7 @@ import poskmp.shared.generated.resources.shift_total_sales
 import poskmp.shared.generated.resources.shift_total_tickets
 import poskmp.shared.generated.resources.ticket_folio_format
 import poskmp.shared.generated.resources.warning
+import com.dnavarro.poskmp.ui.components.AppAlertDialog
 
 @Composable
 fun CloseShiftDialog(
@@ -128,7 +128,7 @@ fun CloseShiftDialog(
         }
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = modifier

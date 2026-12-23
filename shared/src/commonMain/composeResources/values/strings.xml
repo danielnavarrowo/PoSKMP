@@ -138,6 +138,7 @@
     <string name="camera_permission_required_desc">Se necesita acceso a la cámara para escanear códigos de barras de los productos.</string>
     <string name="grant_permission_button">Conceder permiso</string>
     <string name="product_added_message">Producto agregado al carrito.</string>
+    <string name="go_to_cart_button">Ir al carrito</string>
     <string name="undo">Deshacer</string>
 
     <!-- PlatformUtils -->

@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dnavarro.poskmp.data.source.remote.dto.RemoteAuditLogDto
 import org.jetbrains.compose.resources.painterResource
@@ -65,6 +64,7 @@ import poskmp.shared.generated.resources.supabase_remote_logs_subtitle
 import poskmp.shared.generated.resources.supabase_remote_logs_title
 import poskmp.shared.generated.resources.sync
 import poskmp.shared.generated.resources.warning
+import com.dnavarro.poskmp.ui.components.AppDialog
 
 @Composable
 fun RemoteAuditLogsDialog(
@@ -88,7 +88,7 @@ fun RemoteAuditLogsDialog(
         }
     }
 
-    Dialog(
+    AppDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {

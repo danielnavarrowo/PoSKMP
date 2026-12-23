@@ -83,7 +83,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.ToggleButton
@@ -126,6 +125,7 @@ import poskmp.shared.generated.resources.sort_order_desc
 import poskmp.shared.generated.resources.sort_order_section_title
 import poskmp.shared.generated.resources.sort_section_title
 import poskmp.shared.generated.resources.title_sold_products
+import com.dnavarro.poskmp.ui.components.AppModalBottomSheet
 
 enum class SoldProductSortField(val label: String) {
     PIECES("Piezas vendidas"),
@@ -764,7 +764,7 @@ fun SoldProductFilterAndSortBottomSheet(
     val coroutineScope = rememberCoroutineScope()
     var isDismissing by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
