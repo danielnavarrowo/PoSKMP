@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -126,6 +127,7 @@ import com.dnavarro.poskmp.domain.model.CategorySalesMetric
 import com.dnavarro.poskmp.domain.model.DailySalesMetric
 import com.dnavarro.poskmp.domain.model.DeliveryComparisonMetric
 import com.dnavarro.poskmp.domain.model.PaymentMethodMetric
+import com.dnavarro.poskmp.domain.model.ProductSalesMetric
 import com.dnavarro.poskmp.domain.model.Sale
 import com.dnavarro.poskmp.domain.model.SaleItem
 import com.dnavarro.poskmp.domain.model.ShiftSummary
@@ -280,6 +282,7 @@ import poskmp.shared.generated.resources.ticket_detail_items_header
 import poskmp.shared.generated.resources.ticket_detail_profit_label
 import poskmp.shared.generated.resources.ticket_detail_title
 import poskmp.shared.generated.resources.ticket_detail_total_label
+import poskmp.shared.generated.resources.ticket_folio_format
 import poskmp.shared.generated.resources.title_category_sales
 import poskmp.shared.generated.resources.title_daily_sales
 import poskmp.shared.generated.resources.title_payment_methods
@@ -706,6 +709,8 @@ fun VentasScreen(
                 }
 
                 item {
+                    val topProductsPreview = remember(state.topSellers) { state.topSellers.take(5) }
+                    val lastSalesPreview = remember(state.recentSales) { state.recentSales.take(5) }
                     if (!isNavButtonsRow) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -714,6 +719,7 @@ fun VentasScreen(
                             SoldProductsNavButton(
                                 soldProductsCount = state.soldProducts.size,
                                 totalPieces = state.soldProducts.sumOf { it.totalUnidades },
+                                topProducts = topProductsPreview,
                                 onClick = {
                                     if (subBackStack.lastOrNull() != VentasSubRoute.ProductosVendidos) {
                                         subBackStack.add(VentasSubRoute.ProductosVendidos)
@@ -724,6 +730,8 @@ fun VentasScreen(
                             SalesHistoryNavButton(
                                 salesCount = state.recentSales.size,
                                 activeSalesCount = state.recentSales.count { !it.isCancelled },
+                                lastSales = lastSalesPreview,
+                                onSaleClick = onSelectSaleForDetail,
                                 onClick = {
                                     if (subBackStack.lastOrNull() != VentasSubRoute.HistorialVentas) {
                                         subBackStack.add(VentasSubRoute.HistorialVentas)
@@ -734,28 +742,33 @@ fun VentasScreen(
                         }
                     } else {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             SoldProductsNavButton(
                                 soldProductsCount = state.soldProducts.size,
                                 totalPieces = state.soldProducts.sumOf { it.totalUnidades },
+                                topProducts = topProductsPreview,
                                 onClick = {
                                     if (subBackStack.lastOrNull() != VentasSubRoute.ProductosVendidos) {
                                         subBackStack.add(VentasSubRoute.ProductosVendidos)
                                     }
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).fillMaxHeight()
                             )
                             SalesHistoryNavButton(
                                 salesCount = state.recentSales.size,
                                 activeSalesCount = state.recentSales.count { !it.isCancelled },
+                                lastSales = lastSalesPreview,
+                                onSaleClick = onSelectSaleForDetail,
                                 onClick = {
                                     if (subBackStack.lastOrNull() != VentasSubRoute.HistorialVentas) {
                                         subBackStack.add(VentasSubRoute.HistorialVentas)
                                     }
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).fillMaxHeight()
                             )
                         }
                     }
@@ -1471,6 +1484,7 @@ private fun SalesPeriodRangeBadge(
 private fun SoldProductsNavButton(
     soldProductsCount: Int,
     totalPieces: Double,
+    topProducts: List<ProductSalesMetric>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1487,58 +1501,130 @@ private fun SoldProductsNavButton(
         shape = ShapeDefaults.cardShape,
         modifier = modifier
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceBright,
-                    shape = MaterialShapes.Bun.toShape(),
-                    modifier = Modifier.size(44.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(Res.drawable.products),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(24.dp)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceBright,
+                        shape = MaterialShapes.Bun.toShape(),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(Res.drawable.products),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = stringResource(Res.string.btn_view_sold_products),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = if (soldProductsCount > 0) {
+                                "$piecesFormatted piezas en total ($soldProductsCount productos)"
+                            } else {
+                                stringResource(Res.string.empty_sold_products)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                         )
                     }
                 }
-                Column {
-                    Text(
-                        text = stringResource(Res.string.btn_view_sold_products),
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Text(
-                        text = if (soldProductsCount > 0) {
-                            "$piecesFormatted piezas en total ($soldProductsCount productos)"
+                Icon(
+                    painter = painterResource(Res.drawable.arrow_up),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { rotationZ = 90f }
+                )
+            }
+
+            if (topProducts.isNotEmpty()) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.14f)
+                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    topProducts.forEachIndexed { index, product ->
+                        val qtyFormatted = if (product.totalUnidades % 1.0 == 0.0) {
+                            formatWithThousandsSeparator(product.totalUnidades.toLong().toString())
                         } else {
-                            stringResource(Res.string.empty_sold_products)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
+                            product.totalUnidades.formatPrice()
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "${index + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = googleFlexNumeric,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                            Text(
+                                text = product.productNombre,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "$qtyFormatted pzs",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = googleFlexNumeric,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "$${product.totalRecaudado.formatPrice()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = googleFlexNumeric,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            Icon(
-                painter = painterResource(Res.drawable.arrow_up),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier
-                    .size(20.dp)
-                    .graphicsLayer { rotationZ = 90f }
-            )
         }
     }
 }
@@ -1547,6 +1633,8 @@ private fun SoldProductsNavButton(
 private fun SalesHistoryNavButton(
     salesCount: Int,
     activeSalesCount: Int,
+    lastSales: List<Sale>,
+    onSaleClick: (Sale) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1558,58 +1646,156 @@ private fun SalesHistoryNavButton(
         shape = ShapeDefaults.cardShape,
         modifier = modifier
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceBright,
-                    shape = MaterialShapes.Arch.toShape(),
-                    modifier = Modifier.size(44.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(Res.drawable.print),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(24.dp)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceBright,
+                        shape = MaterialShapes.Arch.toShape(),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(Res.drawable.print),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = stringResource(Res.string.btn_view_sales_history),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Text(
+                            text = if (salesCount > 0) {
+                                "${formatWithThousandsSeparator(salesCount.toString())} tickets emitidos (${formatWithThousandsSeparator(activeSalesCount.toString())} activos)"
+                            } else {
+                                stringResource(Res.string.empty_recent_sales_history)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
                         )
                     }
                 }
-                Column {
-                    Text(
-                        text = stringResource(Res.string.btn_view_sales_history),
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                    Text(
-                        text = if (salesCount > 0) {
-                            "${formatWithThousandsSeparator(salesCount.toString())} tickets emitidos (${formatWithThousandsSeparator(activeSalesCount.toString())} activos)"
-                        } else {
-                            stringResource(Res.string.empty_recent_sales_history)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
+                Icon(
+                    painter = painterResource(Res.drawable.arrow_up),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { rotationZ = 90f }
+                )
+            }
+
+            if (lastSales.isNotEmpty()) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.14f)
+                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    lastSales.forEach { sale ->
+                        val isCancelled = sale.isCancelled
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSaleClick(sale) }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        painter = painterResource(getPaymentMethodIcon(sale.metodoPago)),
+                                        contentDescription = stringResource(getPaymentMethodDisplayName(sale.metodoPago)),
+                                        tint = if (isCancelled) {
+                                            MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                                        } else {
+                                            getPaymentMethodColor(sale.metodoPago)
+                                        },
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(Res.string.ticket_folio_format, sale.folio),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(
+                                            alpha = if (isCancelled) 0.65f else 1f
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (isCancelled) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),
+                                            shape = RoundedCornerShape(4.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(Res.string.sale_status_cancelled),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = formatEpochMillisToDateTime(sale.createdAt),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "$${sale.total.toString().formatPrice()}",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = googleFlexNumeric,
+                                    fontWeight = FontWeight.Bold,
+                                    textDecoration = if (isCancelled) TextDecoration.LineThrough else TextDecoration.None
+                                ),
+                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(
+                                    alpha = if (isCancelled) 0.6f else 1f
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
-            Icon(
-                painter = painterResource(Res.drawable.arrow_up),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                modifier = Modifier
-                    .size(20.dp)
-                    .graphicsLayer { rotationZ = 90f }
-            )
         }
     }
 }
