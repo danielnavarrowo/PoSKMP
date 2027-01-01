@@ -3,6 +3,7 @@ package com.dnavarro.poskmp.ui.ventas
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dnavarro.poskmp.data.SaleRepository
+import com.dnavarro.poskmp.data.SettingsRepository
 import com.dnavarro.poskmp.domain.model.CashMovement
 import com.dnavarro.poskmp.domain.model.CashMovementType
 import com.dnavarro.poskmp.domain.model.CashierShift
@@ -41,7 +42,54 @@ enum class SalesPeriodPreset {
     HOY, AYER, ULTIMOS_7_DIAS, ULTIMAS_4_SEMANAS, RANGO
 }
 
+enum class VentasDashboardCard(
+    val isKpi: Boolean = false,
+    val supportsIntrinsicRowHeight: Boolean = false
+) {
+    SHIFT_DETAILS,
+    SOLD_PRODUCTS(supportsIntrinsicRowHeight = true),
+    SALES_HISTORY(supportsIntrinsicRowHeight = true),
+    KPI_TOTAL_SALES(isKpi = true, supportsIntrinsicRowHeight = true),
+    KPI_NET_PROFIT(isKpi = true, supportsIntrinsicRowHeight = true),
+    KPI_ISSUED_TICKETS(isKpi = true, supportsIntrinsicRowHeight = true),
+    DAILY_SALES,
+    PAYMENT_METHODS,
+    CATEGORY_SALES,
+    DELIVERY_COMPARISON
+}
+
+val DEFAULT_VENTAS_CARD_ORDER: List<VentasDashboardCard> = VentasDashboardCard.entries
+
+fun normalizeVentasDashboardCardOrder(savedNames: List<String>): List<VentasDashboardCard> {
+    if (savedNames.isEmpty()) return DEFAULT_VENTAS_CARD_ORDER
+    val byName = VentasDashboardCard.entries.associateBy { it.name }
+    val parsed = savedNames.mapNotNull { byName[it] }.distinct()
+    val missing = VentasDashboardCard.entries.filter { it !in parsed }
+    return parsed + missing
+}
+
+fun mergeVisibleVentasCardOrder(
+    fullOrder: List<VentasDashboardCard>,
+    reorderedVisibleCards: List<VentasDashboardCard>
+): List<VentasDashboardCard> {
+    val normalizedFull = if (fullOrder.size == VentasDashboardCard.entries.size &&
+        fullOrder.distinct().size == VentasDashboardCard.entries.size
+    ) {
+        fullOrder
+    } else {
+        normalizeVentasDashboardCardOrder(fullOrder.map { it.name })
+    }
+    val visibleDistinct = reorderedVisibleCards.distinct()
+    val visibleSet = visibleDistinct.toSet()
+    if (visibleSet.isEmpty()) return normalizedFull
+    val iterator = visibleDistinct.iterator()
+    return normalizedFull.map { existing ->
+        if (existing in visibleSet && iterator.hasNext()) iterator.next() else existing
+    }
+}
+
 data class VentasUiState(
+    val cardOrder: List<VentasDashboardCard> = DEFAULT_VENTAS_CARD_ORDER,
     val selectedPeriod: SalesPeriodPreset = SalesPeriodPreset.HOY,
     val customStartDate: Long? = null,
     val customEndDate: Long? = null,
@@ -96,7 +144,8 @@ class VentasViewModel(
     private val closeShiftUseCase: CloseShiftUseCase,
     private val cancelSaleUseCase: CancelSaleUseCase,
     private val reprintSaleReceiptUseCase: ReprintSaleReceiptUseCase,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val settingsRepository: SettingsRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(VentasUiState())
@@ -109,6 +158,32 @@ class VentasViewModel(
         loadDataForPeriod(SalesPeriodPreset.HOY)
         observeActiveShift()
         observeSyncState()
+        observeCardOrder()
+    }
+
+    private fun observeCardOrder() {
+        val repo = settingsRepository ?: return
+        viewModelScope.launch {
+            repo.ventasCardOrderFlow.collect { savedNames ->
+                val normalized = normalizeVentasDashboardCardOrder(savedNames)
+                _uiState.update { state ->
+                    if (state.cardOrder == normalized) state else state.copy(cardOrder = normalized)
+                }
+            }
+        }
+    }
+
+    fun updateCardOrder(reorderedVisibleCards: List<VentasDashboardCard>) {
+        val updatedFullOrder = mergeVisibleVentasCardOrder(
+            fullOrder = _uiState.value.cardOrder,
+            reorderedVisibleCards = reorderedVisibleCards
+        )
+        if (updatedFullOrder == _uiState.value.cardOrder) return
+        _uiState.update { it.copy(cardOrder = updatedFullOrder) }
+        val repo = settingsRepository ?: return
+        viewModelScope.launch {
+            repo.setVentasCardOrder(updatedFullOrder.map { it.name })
+        }
     }
 
     private fun observeSyncState() {

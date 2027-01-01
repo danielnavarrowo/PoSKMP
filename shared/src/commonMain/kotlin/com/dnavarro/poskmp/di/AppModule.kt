@@ -143,7 +143,7 @@ val viewModelModule = module {
     viewModelOf(::ClientesViewModel)
     viewModelOf(::AjustesViewModel)
     viewModel { AguinaldosViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    viewModelOf(::VentasViewModel)
+    viewModel { VentasViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 }
 
 val appModule = listOf(dataModule, domainModule, viewModelModule)

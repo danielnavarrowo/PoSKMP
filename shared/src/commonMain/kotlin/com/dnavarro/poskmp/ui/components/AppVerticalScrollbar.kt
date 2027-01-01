@@ -1,5 +1,6 @@
 package com.dnavarro.poskmp.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
@@ -14,5 +15,11 @@ expect fun AppVerticalScrollbar(
 @Composable
 expect fun AppVerticalScrollbar(
     gridState: LazyGridState,
+    modifier: Modifier = Modifier
+)
+
+@Composable
+expect fun AppVerticalScrollbar(
+    scrollState: ScrollState,
     modifier: Modifier = Modifier
 )

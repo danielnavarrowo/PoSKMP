@@ -1,5 +1,6 @@
 package com.dnavarro.poskmp.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.defaultScrollbarStyle
 import androidx.compose.foundation.lazy.LazyListState
@@ -35,6 +36,23 @@ actual fun AppVerticalScrollbar(
 ) {
     VerticalScrollbar(
         adapter = rememberScrollbarAdapter(scrollState = gridState),
+        modifier = modifier,
+        style = defaultScrollbarStyle().copy(
+            unhoverColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
+            hoverColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            thickness = 8.dp,
+            shape = RoundedCornerShape(4.dp)
+        )
+    )
+}
+
+@Composable
+actual fun AppVerticalScrollbar(
+    scrollState: ScrollState,
+    modifier: Modifier
+) {
+    VerticalScrollbar(
+        adapter = rememberScrollbarAdapter(scrollState = scrollState),
         modifier = modifier,
         style = defaultScrollbarStyle().copy(
             unhoverColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),

@@ -93,6 +93,9 @@ class TestSettingsRepository(
     private val _roundTicketTotalFlow = MutableStateFlow(false)
     override val roundTicketTotalFlow: Flow<Boolean> = _roundTicketTotalFlow.asStateFlow()
 
+    private val _ventasCardOrderFlow = MutableStateFlow<List<String>>(emptyList())
+    override val ventasCardOrderFlow: Flow<List<String>> = _ventasCardOrderFlow.asStateFlow()
+
     private val _disallowCardPaymentOnWholesaleFlow = MutableStateFlow(false)
     override val disallowCardPaymentOnWholesaleFlow: Flow<Boolean> = _disallowCardPaymentOnWholesaleFlow.asStateFlow()
 
@@ -211,6 +214,10 @@ class TestSettingsRepository(
 
     override suspend fun setAppScale(scale: Float) {
         _appScaleFlow.value = scale
+    }
+
+    override suspend fun setVentasCardOrder(cardOrder: List<String>) {
+        _ventasCardOrderFlow.value = cardOrder
     }
 
     override suspend fun setDefaultScreen(screen: Screen) {

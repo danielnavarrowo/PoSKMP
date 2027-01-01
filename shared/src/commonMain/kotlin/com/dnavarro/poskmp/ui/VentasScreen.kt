@@ -1,7 +1,12 @@
 package com.dnavarro.poskmp.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -10,17 +15,18 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,9 +41,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -74,21 +80,28 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -97,10 +110,17 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -111,9 +131,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -141,6 +164,7 @@ import com.dnavarro.poskmp.ui.components.AppVerticalScrollbar
 import com.dnavarro.poskmp.ui.ventas.HistorialVentasScreen
 import com.dnavarro.poskmp.ui.ventas.ProductosVendidosScreen
 import com.dnavarro.poskmp.ui.ventas.SalesPeriodPreset
+import com.dnavarro.poskmp.ui.ventas.VentasDashboardCard
 import com.dnavarro.poskmp.ui.ventas.VentasUiState
 import com.dnavarro.poskmp.ui.ventas.VentasViewModel
 import com.dnavarro.poskmp.util.AdaptiveBreakpoints
@@ -161,6 +185,7 @@ import ir.ehsannarmani.compose_charts.models.LabelProperties
 import ir.ehsannarmani.compose_charts.models.Pie
 import ir.ehsannarmani.compose_charts.models.PopupProperties
 import ir.ehsannarmani.compose_charts.models.StrokeStyle
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -291,6 +316,7 @@ import poskmp.shared.generated.resources.ventas_title
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToLong
@@ -357,6 +383,7 @@ fun VentasScreen(
         onCloseShift = { countedCash, notes -> viewModel.closeShift(countedCash, notes) },
         onClearShiftActionResult = { viewModel.clearShiftActionResult() },
         onReprintSaleReceipt = { sale, items -> viewModel.reprintSaleReceipt(sale, items) },
+        onReorderCards = { viewModel.updateCardOrder(it) },
         onAddSaleToTicket = onAddSaleToTicket,
         onNavigateBack = onNavigateBack,
         scrollToTopTrigger = scrollToTopTrigger,
@@ -385,6 +412,7 @@ fun VentasScreen(
     onCloseShift: (Double, String?) -> Unit = { _, _ -> },
     onClearShiftActionResult: () -> Unit = {},
     onReprintSaleReceipt: (Sale, List<SaleItem>) -> Unit = { _, _ -> },
+    onReorderCards: (List<VentasDashboardCard>) -> Unit = {},
     onAddSaleToTicket: ((List<SaleItem>) -> Unit)? = null,
     onNavigateBack: (() -> Unit)? = null,
     scrollToTopTrigger: Int = 0,
@@ -430,7 +458,7 @@ fun VentasScreen(
     }
 
     val subBackStack = rememberNavBackStack(ventasNavSavedStateConfig, VentasSubRoute.Main)
-    val mainListState = rememberLazyListState()
+    val mainScrollState = rememberScrollState()
 
     LaunchedEffect(scrollToTopTrigger) {
         if (scrollToTopTrigger > 0) {
@@ -440,7 +468,7 @@ fun VentasScreen(
                 }
             }
             try {
-                mainListState.animateScrollToItem(0)
+                mainScrollState.animateScrollTo(0)
             } catch (_: Exception) {}
         }
     }
@@ -576,365 +604,622 @@ fun VentasScreen(
                                 val canFitSideBySideCharts = containerWidth >= AdaptiveBreakpoints.PaymentAndCategoryRowMinWidth
                                 val isNavButtonsRow = containerWidth >= AdaptiveBreakpoints.NavButtonsRowMinWidth
 
-                                LazyColumn(
-                                    state = mainListState,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    contentPadding = PaddingValues(bottom = 24.dp)
+                                val showDailySalesCard = !isSingleDaySelected(
+                                    state.selectedPeriod,
+                                    state.customStartDate,
+                                    state.customEndDate
+                                )
+                                val visibleCards = remember(
+                                    state.cardOrder,
+                                    state.displayedShiftSummary != null,
+                                    showDailySalesCard
                                 ) {
-                // Banner de Éxito / Feedback de Acciones de Turno
-                if (state.shiftActionSuccess != null) {
-                    item {
-                        Surface(
-                            color = Color(0xFF10B981).copy(alpha = 0.15f),
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.check),
-                                    contentDescription = null,
-                                    tint = Color(0xFF10B981),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = state.shiftActionSuccess,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF047857)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Period Filter Selector
-                item {
-                    if (!canFitSingleRowFilters) {
-                        // Layout de 2 filas para cuando la anchura no es suficiente para 1 fila
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            ShiftFilterDropdown(
-                                shifts = state.shiftsForSelectedPeriod,
-                                selectedShiftId = state.selectedShiftId,
-                                onSelectShiftFilter = onSelectShiftFilter,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .widthIn(max = 500.dp)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                SalesPeriodPresetButtons(
-                                    selectedPeriod = state.selectedPeriod,
-                                    onSelectPeriod = onSelectPeriod
-                                )
-                            }
-                            if (state.selectedPeriod == SalesPeriodPreset.RANGO && state.customStartDate != null && state.customEndDate != null) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                SalesPeriodRangeBadge(
-                                    startDate = state.customStartDate,
-                                    endDate = state.customEndDate,
-                                    onClick = onOpenDateRangePicker
-                                )
-                            }
-                        }
-                    } else {
-                        // Layout de 1 sola fila cuando hay suficiente anchura (>= 840.dp)
-                        Column(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ShiftFilterDropdown(
-                                    shifts = state.shiftsForSelectedPeriod,
-                                    selectedShiftId = state.selectedShiftId,
-                                    onSelectShiftFilter = onSelectShiftFilter,
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .widthIn(min = 220.dp, max = 360.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    SalesPeriodPresetButtons(
-                                        selectedPeriod = state.selectedPeriod,
-                                        onSelectPeriod = onSelectPeriod
-                                    )
-                                    if (state.selectedPeriod == SalesPeriodPreset.RANGO && state.customStartDate != null && state.customEndDate != null) {
-                                        SalesPeriodRangeBadge(
-                                            startDate = state.customStartDate,
-                                            endDate = state.customEndDate,
-                                            onClick = onOpenDateRangePicker
-                                        )
+                                    state.cardOrder.filter { card ->
+                                        when (card) {
+                                            VentasDashboardCard.SHIFT_DETAILS -> state.displayedShiftSummary != null
+                                            VentasDashboardCard.DAILY_SALES -> showDailySalesCard
+                                            else -> true
+                                        }
                                     }
                                 }
+
+                                val coroutineScope = rememberCoroutineScope()
+                                val haptic = LocalHapticFeedback.current
+                                val hysteresisPx = remember(density) { with(density) { 20.dp.toPx() } }
+                                val kpiHorizontalSpacingPx = remember(density) { with(density) { 12.dp.roundToPx() } }
+                                val defaultHorizontalSpacingPx = remember(density) { with(density) { 16.dp.roundToPx() } }
+                                val cardVerticalSpacingPx = remember(density) { with(density) { 12.dp.roundToPx() } }
+                                val edgeScrollZonePx = remember(density) { with(density) { 72.dp.toPx() } }
+                                val maxAutoScrollStepPx = remember(density) { with(density) { 16.dp.toPx() } }
+
+                                var workingVisibleOrder by remember { mutableStateOf(visibleCards) }
+                                var draggedCard by remember { mutableStateOf<VentasDashboardCard?>(null) }
+                                var settlingCard by remember { mutableStateOf<VentasDashboardCard?>(null) }
+                                var viewportPointerPos by remember { mutableStateOf(Offset.Zero) }
+                                var dragPointerInGrid by remember { mutableStateOf(Offset.Zero) }
+                                var grabFractionX by remember { mutableFloatStateOf(0.5f) }
+                                var grabOffsetY by remember { mutableFloatStateOf(0f) }
+                                var grabbedWidthPx by remember { mutableFloatStateOf(0f) }
+
+                                var viewportCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                                var gridCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+                                val latestVisibleCards by rememberUpdatedState(visibleCards)
+                                val latestOnReorderCards by rememberUpdatedState(onReorderCards)
+
+                                LaunchedEffect(visibleCards) {
+                                    if (draggedCard == null) {
+                                        workingVisibleOrder = visibleCards
+                                    }
+                                }
+
+                                val itemBounds = remember { mutableStateMapOf<VentasDashboardCard, Rect>() }
+                                val measuredHeights = remember { mutableStateMapOf<VentasDashboardCard, Int>() }
+                                val cardAnimOffsets = remember {
+                                    VentasDashboardCard.entries.associateWith {
+                                        Animatable(Offset.Zero, Offset.VectorConverter)
+                                    }
+                                }
+
+                                val latestLayoutFlags by rememberUpdatedState(
+                                    VentasGridLayoutFlags(
+                                        isNavButtonsRow = isNavButtonsRow,
+                                        isTripleColumnKpi = isTripleColumnKpi,
+                                        isDualColumnKpi = isDualColumnKpi,
+                                        canFitSideBySideCharts = canFitSideBySideCharts
+                                    )
+                                )
+
+                                fun viewportToGrid(viewportPos: Offset): Offset? {
+                                    val vp = viewportCoords
+                                    val gr = gridCoords
+                                    return if (vp != null && gr != null && vp.isAttached && gr.isAttached) {
+                                        gr.localPositionOf(vp, viewportPos)
+                                    } else {
+                                        null
+                                    }
+                                }
+
+                                fun trySwapDraggedCard(activeCard: VentasDashboardCard, posInGrid: Offset) {
+                                    val grWidth = gridCoords?.size?.width ?: return
+                                    if (grWidth <= 0) return
+                                    val currentRect = itemBounds[activeCard] ?: return
+                                    val effGrab = Offset(
+                                        x = currentRect.width * grabFractionX,
+                                        y = grabOffsetY.coerceAtMost(currentRect.height)
+                                    )
+                                    val dragTopLeft = posInGrid - effGrab
+                                    val dragCenter = Offset(
+                                        x = dragTopLeft.x + currentRect.width * 0.5f,
+                                        y = dragTopLeft.y + currentRect.height * 0.5f
+                                    )
+                                    val targetIdx = findBestVentasCardTargetIndex(
+                                        cards = workingVisibleOrder,
+                                        draggedCard = activeCard,
+                                        dragCenter = dragCenter,
+                                        grabbedWidth = grabbedWidthPx.takeIf { it > 0f } ?: currentRect.width,
+                                        totalWidthPx = grWidth,
+                                        heightsByCard = measuredHeights,
+                                        flags = latestLayoutFlags,
+                                        kpiHorizontalSpacingPx = kpiHorizontalSpacingPx,
+                                        defaultHorizontalSpacingPx = defaultHorizontalSpacingPx,
+                                        verticalSpacingPx = cardVerticalSpacingPx,
+                                        hysteresisPx = hysteresisPx
+                                    )
+                                    if (targetIdx != null) {
+                                        val fromIdx = workingVisibleOrder.indexOf(activeCard)
+                                        if (fromIdx != -1 && fromIdx != targetIdx) {
+                                            val updated = workingVisibleOrder.toMutableList()
+                                            val moved = updated.removeAt(fromIdx)
+                                            updated.add(targetIdx, moved)
+                                            workingVisibleOrder = updated
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                }
+
+                                val activeDragged = draggedCard
+                                if (activeDragged != null) {
+                                    LaunchedEffect(activeDragged) {
+                                        while (true) {
+                                            withFrameNanos { }
+                                            val vpHeight = viewportCoords?.size?.height?.toFloat() ?: 0f
+                                            if (vpHeight <= 0f) continue
+                                            val pointerY = viewportPointerPos.y
+                                            val scrollDelta = when {
+                                                pointerY < edgeScrollZonePx -> {
+                                                    val fraction = ((edgeScrollZonePx - pointerY) / edgeScrollZonePx).coerceIn(0f, 1f)
+                                                    -maxAutoScrollStepPx * fraction
+                                                }
+                                                pointerY > vpHeight - edgeScrollZonePx -> {
+                                                    val fraction = ((pointerY - (vpHeight - edgeScrollZonePx)) / edgeScrollZonePx).coerceIn(0f, 1f)
+                                                    maxAutoScrollStepPx * fraction
+                                                }
+                                                else -> 0f
+                                            }
+                                            if (abs(scrollDelta) > 0.5f) {
+                                                val consumed = mainScrollState.scrollBy(scrollDelta)
+                                                if (abs(consumed) > 0.1f) {
+                                                    val updatedGridPos = dragPointerInGrid + Offset(0f, consumed)
+                                                    dragPointerInGrid = updatedGridPos
+                                                    trySwapDraggedCard(activeDragged, updatedGridPos)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .onGloballyPositioned { viewportCoords = it }
+                                        .then(
+                                            if (draggedCard != null) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier
+                                        )
+                                        .pointerInput(Unit) {
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(
+                                                    requireUnconsumed = false,
+                                                    pass = PointerEventPass.Initial
+                                                )
+                                                val downViewportPos = down.position
+                                                val downGridPos = viewportToGrid(downViewportPos) ?: return@awaitEachGesture
+                                                val hitCard = workingVisibleOrder.firstOrNull { card ->
+                                                    itemBounds[card]?.contains(downGridPos) == true
+                                                } ?: return@awaitEachGesture
+
+                                                val touchSlop = viewConfiguration.touchSlop
+                                                val holdTimeoutMillis = if (down.type == PointerType.Touch) {
+                                                    viewConfiguration.longPressTimeoutMillis
+                                                } else {
+                                                    minOf(viewConfiguration.longPressTimeoutMillis, 380L)
+                                                }
+
+                                                var currentViewportPos = downViewportPos
+                                                val aborted = withTimeoutOrNull(holdTimeoutMillis) {
+                                                    while (true) {
+                                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                                            ?: event.changes.firstOrNull()
+                                                            ?: return@withTimeoutOrNull true
+                                                        if (!change.pressed || change.isConsumed) {
+                                                            return@withTimeoutOrNull true
+                                                        }
+                                                        if ((change.position - downViewportPos).getDistance() > touchSlop) {
+                                                            return@withTimeoutOrNull true
+                                                        }
+                                                        currentViewportPos = change.position
+                                                    }
+                                                    @Suppress("UNREACHABLE_CODE")
+                                                    true
+                                                }
+                                                if (aborted != null) return@awaitEachGesture
+
+                                                val startGridPos = viewportToGrid(currentViewportPos) ?: return@awaitEachGesture
+                                                val startRect = itemBounds[hitCard] ?: return@awaitEachGesture
+
+                                                grabbedWidthPx = startRect.width
+                                                grabFractionX = ((startGridPos.x - startRect.left) / startRect.width.coerceAtLeast(1f))
+                                                    .coerceIn(0f, 1f)
+                                                grabOffsetY = (startGridPos.y - startRect.top)
+                                                    .coerceIn(0f, startRect.height.coerceAtLeast(1f))
+                                                settlingCard = null
+                                                cardAnimOffsets[hitCard]?.let { anim ->
+                                                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                        anim.snapTo(Offset.Zero)
+                                                    }
+                                                }
+                                                viewportPointerPos = currentViewportPos
+                                                dragPointerInGrid = startGridPos
+                                                draggedCard = hitCard
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+
+                                                try {
+                                                    while (true) {
+                                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                                            ?: event.changes.firstOrNull()
+                                                            ?: break
+
+                                                        event.changes.forEach { it.consume() }
+
+                                                        if (!change.pressed) {
+                                                            break
+                                                        }
+
+                                                        viewportPointerPos = change.position
+                                                        val posInGrid = viewportToGrid(change.position) ?: continue
+                                                        dragPointerInGrid = posInGrid
+                                                        trySwapDraggedCard(hitCard, posInGrid)
+                                                    }
+                                                } finally {
+                                                    val finalRect = itemBounds[hitCard]
+                                                    if (finalRect != null) {
+                                                        val effGrab = Offset(
+                                                            x = finalRect.width * grabFractionX,
+                                                            y = grabOffsetY.coerceAtMost(finalRect.height)
+                                                        )
+                                                        val finalVisualOffset = (dragPointerInGrid - effGrab) - finalRect.topLeft
+                                                        settlingCard = hitCard
+                                                        cardAnimOffsets[hitCard]?.let { anim ->
+                                                            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                                anim.snapTo(finalVisualOffset)
+                                                                anim.animateTo(
+                                                                    Offset.Zero,
+                                                                    spring(
+                                                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                                                        stiffness = Spring.StiffnessMedium
+                                                                    )
+                                                                )
+                                                                if (settlingCard == hitCard) {
+                                                                    settlingCard = null
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    draggedCard = null
+                                                    if (workingVisibleOrder != latestVisibleCards) {
+                                                        latestOnReorderCards(workingVisibleOrder)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(
+                                                state = mainScrollState,
+                                                enabled = draggedCard == null
+                                            )
+                                            .padding(horizontal = 16.dp)
+                                            .padding(bottom = 24.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        // Banner de Éxito / Feedback de Acciones de Turno
+                                        if (state.shiftActionSuccess != null) {
+                                            Surface(
+                                                color = Color(0xFF10B981).copy(alpha = 0.15f),
+                                                shape = MaterialTheme.shapes.medium,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(Res.drawable.check),
+                                                        contentDescription = null,
+                                                        tint = Color(0xFF10B981),
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = state.shiftActionSuccess,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = Color(0xFF047857)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Period Filter Selector
+                                        if (!canFitSingleRowFilters) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                ShiftFilterDropdown(
+                                                    shifts = state.shiftsForSelectedPeriod,
+                                                    selectedShiftId = state.selectedShiftId,
+                                                    onSelectShiftFilter = onSelectShiftFilter,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .widthIn(max = 500.dp)
+                                                )
+                                                Spacer(modifier = Modifier.height(12.dp))
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    SalesPeriodPresetButtons(
+                                                        selectedPeriod = state.selectedPeriod,
+                                                        onSelectPeriod = onSelectPeriod
+                                                    )
+                                                }
+                                                if (state.selectedPeriod == SalesPeriodPreset.RANGO && state.customStartDate != null && state.customEndDate != null) {
+                                                    Spacer(modifier = Modifier.height(8.dp))
+                                                    SalesPeriodRangeBadge(
+                                                        startDate = state.customStartDate,
+                                                        endDate = state.customEndDate,
+                                                        onClick = onOpenDateRangePicker
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    ShiftFilterDropdown(
+                                                        shifts = state.shiftsForSelectedPeriod,
+                                                        selectedShiftId = state.selectedShiftId,
+                                                        onSelectShiftFilter = onSelectShiftFilter,
+                                                        modifier = Modifier
+                                                            .weight(1f, fill = false)
+                                                            .widthIn(min = 220.dp, max = 360.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Column(
+                                                        horizontalAlignment = Alignment.End,
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        SalesPeriodPresetButtons(
+                                                            selectedPeriod = state.selectedPeriod,
+                                                            onSelectPeriod = onSelectPeriod
+                                                        )
+                                                        if (state.selectedPeriod == SalesPeriodPreset.RANGO && state.customStartDate != null && state.customEndDate != null) {
+                                                            SalesPeriodRangeBadge(
+                                                                startDate = state.customStartDate,
+                                                                endDate = state.customEndDate,
+                                                                onClick = onOpenDateRangePicker
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        val topProductsPreview = remember(state.topSellers) { state.topSellers.take(5) }
+                                        val lastSalesPreview = remember(state.recentSales) { state.recentSales.take(5) }
+                                        val activeSalesCount = remember(state.recentSales) { state.recentSales.count { !it.isCancelled } }
+                                        val totalSoldPieces = remember(state.soldProducts) { state.soldProducts.sumOf { it.totalUnidades } }
+                                        val currentLayoutFlags = VentasGridLayoutFlags(
+                                            isNavButtonsRow = isNavButtonsRow,
+                                            isTripleColumnKpi = isTripleColumnKpi,
+                                            isDualColumnKpi = isDualColumnKpi,
+                                            canFitSideBySideCharts = canFitSideBySideCharts
+                                        )
+                                        val effectiveSpans = remember(workingVisibleOrder, currentLayoutFlags) {
+                                            computeEffectiveCardSpans(workingVisibleOrder, currentLayoutFlags)
+                                        }
+
+                                        VentasDashboardGridLayout(
+                                            cards = workingVisibleOrder,
+                                            spans = effectiveSpans,
+                                            kpiHorizontalSpacing = 12.dp,
+                                            defaultHorizontalSpacing = 16.dp,
+                                            verticalSpacing = 12.dp,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onGloballyPositioned { gridCoords = it }
+                                        ) {
+                                            workingVisibleOrder.forEach { card ->
+                                                key(card) {
+                                                    val isDragged = draggedCard == card
+                                                    val isSettling = settlingCard == card
+                                                    val animOffset = cardAnimOffsets.getValue(card)
+                                                    var lastPlacedTopLeft by remember { mutableStateOf<Offset?>(null) }
+
+                                                    val dragScale by animateFloatAsState(
+                                                        targetValue = if (isDragged) 1.025f else 1f,
+                                                        animationSpec = spring(
+                                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                                            stiffness = Spring.StiffnessMedium
+                                                        ),
+                                                        label = "ventasCardDragScale"
+                                                    )
+                                                    val dragElevation by animateDpAsState(
+                                                        targetValue = if (isDragged) 12.dp else 0.dp,
+                                                        animationSpec = spring(
+                                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                                            stiffness = Spring.StiffnessMedium
+                                                        ),
+                                                        label = "ventasCardDragElevation"
+                                                    )
+                                                    val cardShape = ShapeDefaults.cardShape
+
+                                                    Box(
+                                                        propagateMinConstraints = true,
+                                                        modifier = Modifier
+                                                            .onPlaced { coords ->
+                                                                val rect = coords.boundsInParent()
+                                                                itemBounds[card] = rect
+                                                                measuredHeights[card] = coords.size.height
+                                                                val newTopLeft = rect.topLeft
+                                                                val prevTopLeft = lastPlacedTopLeft
+                                                                lastPlacedTopLeft = newTopLeft
+                                                                if (prevTopLeft != null &&
+                                                                    prevTopLeft != newTopLeft &&
+                                                                    draggedCard != null &&
+                                                                    draggedCard != card
+                                                                ) {
+                                                                    val delta = prevTopLeft - newTopLeft
+                                                                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                                        animOffset.snapTo(animOffset.value + delta)
+                                                                        animOffset.animateTo(
+                                                                            Offset.Zero,
+                                                                            spring(
+                                                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                                                stiffness = Spring.StiffnessMediumLow
+                                                                            )
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                            .zIndex(
+                                                                when {
+                                                                    isDragged -> 20f
+                                                                    isSettling -> 10f
+                                                                    else -> 0f
+                                                                }
+                                                            )
+                                                            .graphicsLayer {
+                                                                val translation = if (isDragged) {
+                                                                    val currentRect = itemBounds[card]
+                                                                    val slotTopLeft = currentRect?.topLeft ?: Offset.Zero
+                                                                    val effGrab = if (currentRect != null) {
+                                                                        Offset(
+                                                                            x = currentRect.width * grabFractionX,
+                                                                            y = grabOffsetY.coerceAtMost(currentRect.height)
+                                                                        )
+                                                                    } else {
+                                                                        Offset.Zero
+                                                                    }
+                                                                    (dragPointerInGrid - effGrab) - slotTopLeft
+                                                                } else {
+                                                                    animOffset.value
+                                                                }
+                                                                translationX = translation.x
+                                                                translationY = translation.y
+                                                                scaleX = dragScale
+                                                                scaleY = dragScale
+                                                                shadowElevation = dragElevation.toPx()
+                                                                shape = cardShape
+                                                                clip = false
+                                                            }
+                                                            .then(
+                                                                if (isDragged) {
+                                                                    Modifier.border(
+                                                                        width = 2.dp,
+                                                                        color = MaterialTheme.colorScheme.primary,
+                                                                        shape = cardShape
+                                                                    )
+                                                                } else Modifier
+                                                            )
+                                                    ) {
+                                                        when (card) {
+                                                            VentasDashboardCard.SHIFT_DETAILS -> {
+                                                                val shiftSummary = state.displayedShiftSummary
+                                                                if (shiftSummary != null) {
+                                                                    val isCurrentDeviceOpenShift = !shiftSummary.shift.isClosed &&
+                                                                        state.activeShift?.id == shiftSummary.shift.id
+                                                                    ShiftDetailsCard(
+                                                                        summary = shiftSummary,
+                                                                        isCurrentDeviceOpenShift = isCurrentDeviceOpenShift,
+                                                                        showCashMovementButtons = isNavigationRailHidden && isCurrentDeviceOpenShift,
+                                                                        isWide = isWideComparison,
+                                                                        onOpenInflowDialog = onOpenInflowDialog,
+                                                                        onOpenOutflowDialog = onOpenOutflowDialog,
+                                                                        onOpenCloseShiftDialog = onOpenCloseShiftDialog,
+                                                                        modifier = Modifier.fillMaxWidth()
+                                                                    )
+                                                                }
+                                                            }
+
+                                                            VentasDashboardCard.SOLD_PRODUCTS -> {
+                                                                SoldProductsNavButton(
+                                                                    soldProductsCount = state.soldProducts.size,
+                                                                    totalPieces = totalSoldPieces,
+                                                                    topProducts = topProductsPreview,
+                                                                    onClick = {
+                                                                        if (subBackStack.lastOrNull() != VentasSubRoute.ProductosVendidos) {
+                                                                            subBackStack.add(VentasSubRoute.ProductosVendidos)
+                                                                        }
+                                                                    },
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                )
+                                                            }
+
+                                                            VentasDashboardCard.SALES_HISTORY -> {
+                                                                SalesHistoryNavButton(
+                                                                    salesCount = state.recentSales.size,
+                                                                    activeSalesCount = activeSalesCount,
+                                                                    lastSales = lastSalesPreview,
+                                                                    onSaleClick = onSelectSaleForDetail,
+                                                                    onClick = {
+                                                                        if (subBackStack.lastOrNull() != VentasSubRoute.HistorialVentas) {
+                                                                            subBackStack.add(VentasSubRoute.HistorialVentas)
+                                                                        }
+                                                                    },
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                )
+                                                            }
+
+                                                            VentasDashboardCard.KPI_TOTAL_SALES -> {
+                                                                KpiCard(
+                                                                    title = stringResource(Res.string.kpi_total_sales),
+                                                                    value = "$${state.summary.totalVentas.toString().formatPrice()}",
+                                                                    subtitle = if (state.summary.totalSinDescuento > state.summary.totalVentas) {
+                                                                        stringResource(Res.string.kpi_without_discount, state.summary.totalSinDescuento.toString().formatPrice())
+                                                                    } else stringResource(Res.string.kpi_gross_total),
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                )
+                                                            }
+
+                                                            VentasDashboardCard.KPI_NET_PROFIT -> {
+                                                                KpiCard(
+                                                                    title = stringResource(Res.string.kpi_net_profit),
+                                                                    value = "$${state.summary.totalGanancia.toString().formatPrice()}",
+                                                                    subtitle = stringResource(Res.string.kpi_margin, state.summary.porcentajeGanancia.toString().formatPrice()),
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                )
+                                                            }
+
+                                                            VentasDashboardCard.KPI_ISSUED_TICKETS -> {
+                                                                KpiCard(
+                                                                    title = stringResource(Res.string.kpi_issued_tickets),
+                                                                    value = formatWithThousandsSeparator(state.summary.totalTicketCount.toString()),
+                                                                    subtitle = stringResource(Res.string.kpi_average_ticket, state.summary.promedioTicket.toString().formatPrice()),
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                )
+                                                            }
+
+                                                            VentasDashboardCard.DAILY_SALES -> {
+                                                                DailySalesCard(
+                                                                    metrics = state.dailySalesMetrics,
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                )
+                                                            }
+
+                                                            VentasDashboardCard.PAYMENT_METHODS -> {
+                                                                PaymentMethodsCard(
+                                                                    metrics = state.paymentMethodMetrics,
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                )
+                                                            }
+
+                                                            VentasDashboardCard.CATEGORY_SALES -> {
+                                                                CategorySalesCard(
+                                                                    metrics = state.categorySalesMetrics,
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                )
+                                                            }
+
+                                                            VentasDashboardCard.DELIVERY_COMPARISON -> {
+                                                                DeliveryVsLocalComparisonCard(
+                                                                    metric = state.deliveryComparison,
+                                                                    isWide = isWideComparison,
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                AppVerticalScrollbar(
+                                    scrollState = mainScrollState,
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .fillMaxHeight()
+                                        .padding(vertical = 4.dp, horizontal = 8.dp)
+                                )
                             }
                         }
                     }
-                }
-
-                // Selected or Active Shift Details Card
-                if (state.displayedShiftSummary != null) {
-                    item {
-                        val isCurrentDeviceOpenShift = !state.displayedShiftSummary.shift.isClosed &&
-                            state.activeShift?.id == state.displayedShiftSummary.shift.id
-                        ShiftDetailsCard(
-                            summary = state.displayedShiftSummary,
-                            isCurrentDeviceOpenShift = isCurrentDeviceOpenShift,
-                            showCashMovementButtons = isNavigationRailHidden && isCurrentDeviceOpenShift,
-                            isWide = isWideComparison,
-                            onOpenInflowDialog = onOpenInflowDialog,
-                            onOpenOutflowDialog = onOpenOutflowDialog,
-                            onOpenCloseShiftDialog = onOpenCloseShiftDialog,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                item {
-                    val topProductsPreview = remember(state.topSellers) { state.topSellers.take(5) }
-                    val lastSalesPreview = remember(state.recentSales) { state.recentSales.take(5) }
-                    if (!isNavButtonsRow) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            SoldProductsNavButton(
-                                soldProductsCount = state.soldProducts.size,
-                                totalPieces = state.soldProducts.sumOf { it.totalUnidades },
-                                topProducts = topProductsPreview,
-                                onClick = {
-                                    if (subBackStack.lastOrNull() != VentasSubRoute.ProductosVendidos) {
-                                        subBackStack.add(VentasSubRoute.ProductosVendidos)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            SalesHistoryNavButton(
-                                salesCount = state.recentSales.size,
-                                activeSalesCount = state.recentSales.count { !it.isCancelled },
-                                lastSales = lastSalesPreview,
-                                onSaleClick = onSelectSaleForDetail,
-                                onClick = {
-                                    if (subBackStack.lastOrNull() != VentasSubRoute.HistorialVentas) {
-                                        subBackStack.add(VentasSubRoute.HistorialVentas)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            SoldProductsNavButton(
-                                soldProductsCount = state.soldProducts.size,
-                                totalPieces = state.soldProducts.sumOf { it.totalUnidades },
-                                topProducts = topProductsPreview,
-                                onClick = {
-                                    if (subBackStack.lastOrNull() != VentasSubRoute.ProductosVendidos) {
-                                        subBackStack.add(VentasSubRoute.ProductosVendidos)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            )
-                            SalesHistoryNavButton(
-                                salesCount = state.recentSales.size,
-                                activeSalesCount = state.recentSales.count { !it.isCancelled },
-                                lastSales = lastSalesPreview,
-                                onSaleClick = onSelectSaleForDetail,
-                                onClick = {
-                                    if (subBackStack.lastOrNull() != VentasSubRoute.HistorialVentas) {
-                                        subBackStack.add(VentasSubRoute.HistorialVentas)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            )
-                        }
-                    }
-                }
-
-                // KPI Summary Cards Grid
-                item {
-                    if (isTripleColumnKpi) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            KpiCard(
-                                title = stringResource(Res.string.kpi_total_sales),
-                                value = "$${state.summary.totalVentas.toString().formatPrice()}",
-                                subtitle = if (state.summary.totalSinDescuento > state.summary.totalVentas) {
-                                    stringResource(Res.string.kpi_without_discount, state.summary.totalSinDescuento.toString().formatPrice())
-                                } else stringResource(Res.string.kpi_gross_total),
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            KpiCard(
-                                title = stringResource(Res.string.kpi_net_profit),
-                                value = "$${state.summary.totalGanancia.toString().formatPrice()}",
-                                subtitle = stringResource(Res.string.kpi_margin, state.summary.porcentajeGanancia.toString().formatPrice()),
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            KpiCard(
-                                title = stringResource(Res.string.kpi_issued_tickets),
-                                value = formatWithThousandsSeparator(state.summary.totalTicketCount.toString()),
-                                subtitle = stringResource(Res.string.kpi_average_ticket, state.summary.promedioTicket.toString().formatPrice()),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    } else if (isDualColumnKpi) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            KpiCard(
-                                title = stringResource(Res.string.kpi_total_sales),
-                                value = "$${state.summary.totalVentas.toString().formatPrice()}",
-                                subtitle = if (state.summary.totalSinDescuento > state.summary.totalVentas) {
-                                    stringResource(Res.string.kpi_without_discount, state.summary.totalSinDescuento.toString().formatPrice())
-                                } else stringResource(Res.string.kpi_gross_total),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                KpiCard(
-                                    title = stringResource(Res.string.kpi_net_profit),
-                                    value = "$${state.summary.totalGanancia.toString().formatPrice()}",
-                                    subtitle = stringResource(Res.string.kpi_margin, state.summary.porcentajeGanancia.toString().formatPrice()),
-                                    modifier = Modifier.weight(1f)
-                                )
-
-                                KpiCard(
-                                    title = stringResource(Res.string.kpi_issued_tickets),
-                                    value = formatWithThousandsSeparator(state.summary.totalTicketCount.toString()),
-                                    subtitle = stringResource(Res.string.kpi_average_ticket, state.summary.promedioTicket.toString().formatPrice()),
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    } else {
-                        // Ultra compact or high font scaling (< 420.dp): stack all 3 cards vertically to prevent number truncation
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            KpiCard(
-                                title = stringResource(Res.string.kpi_total_sales),
-                                value = "$${state.summary.totalVentas.toString().formatPrice()}",
-                                subtitle = if (state.summary.totalSinDescuento > state.summary.totalVentas) {
-                                    stringResource(Res.string.kpi_without_discount, state.summary.totalSinDescuento.toString().formatPrice())
-                                } else stringResource(Res.string.kpi_gross_total),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            KpiCard(
-                                title = stringResource(Res.string.kpi_net_profit),
-                                value = "$${state.summary.totalGanancia.toString().formatPrice()}",
-                                subtitle = stringResource(Res.string.kpi_margin, state.summary.porcentajeGanancia.toString().formatPrice()),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            KpiCard(
-                                title = stringResource(Res.string.kpi_issued_tickets),
-                                value = formatWithThousandsSeparator(state.summary.totalTicketCount.toString()),
-                                subtitle = stringResource(Res.string.kpi_average_ticket, state.summary.promedioTicket.toString().formatPrice()),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-
-                // Daily Sales Bar Chart
-                if (!isSingleDaySelected(state.selectedPeriod, state.customStartDate, state.customEndDate)) {
-                    item {
-                        DailySalesCard(
-                            metrics = state.dailySalesMetrics,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                // Payment Methods & Category Sales
-                item {
-                    if (!canFitSideBySideCharts) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            PaymentMethodsCard(
-                                metrics = state.paymentMethodMetrics,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            CategorySalesCard(
-                                metrics = state.categorySalesMetrics,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            PaymentMethodsCard(
-                                metrics = state.paymentMethodMetrics,
-                                modifier = Modifier.weight(1f)
-                            )
-                            CategorySalesCard(
-                                metrics = state.categorySalesMetrics,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-
-                // Delivery vs Local Sales Comparison
-                item {
-                    DeliveryVsLocalComparisonCard(
-                        metric = state.deliveryComparison,
-                        isWide = isWideComparison,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
-
-            AppVerticalScrollbar(
-                state = mainListState,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .padding(vertical = 4.dp, horizontal = 8.dp)
-            )
-        }
-        }
-        }
-    }
-}
-)
+        )
 
     // Date Range Picker Dialog
     if (state.showDateRangePicker) {
@@ -988,6 +1273,339 @@ fun VentasScreen(
             onConfirmClose = onCloseShift,
             onDismiss = onDismissShiftDialogs
         )
+    }
+}
+
+internal data class VentasGridLayoutFlags(
+    val isNavButtonsRow: Boolean,
+    val isTripleColumnKpi: Boolean,
+    val isDualColumnKpi: Boolean,
+    val canFitSideBySideCharts: Boolean
+)
+
+internal fun computeEffectiveCardSpans(
+    cards: List<VentasDashboardCard>,
+    flags: VentasGridLayoutFlags
+): List<Int> {
+    if (cards.isEmpty()) return emptyList()
+    val spans = IntArray(cards.size) { index ->
+        when (cards[index]) {
+            VentasDashboardCard.SHIFT_DETAILS,
+            VentasDashboardCard.DAILY_SALES,
+            VentasDashboardCard.DELIVERY_COMPARISON -> 6
+
+            VentasDashboardCard.SOLD_PRODUCTS,
+            VentasDashboardCard.SALES_HISTORY -> if (flags.isNavButtonsRow) 3 else 6
+
+            VentasDashboardCard.PAYMENT_METHODS,
+            VentasDashboardCard.CATEGORY_SALES -> if (flags.canFitSideBySideCharts) 3 else 6
+
+            VentasDashboardCard.KPI_TOTAL_SALES,
+            VentasDashboardCard.KPI_NET_PROFIT,
+            VentasDashboardCard.KPI_ISSUED_TICKETS -> when {
+                flags.isTripleColumnKpi -> 2
+                flags.isDualColumnKpi -> 3
+                else -> 6
+            }
+        }
+    }
+
+    if (flags.isDualColumnKpi && !flags.isTripleColumnKpi) {
+        var i = 0
+        while (i < cards.size) {
+            if (cards[i].isKpi) {
+                val runStart = i
+                while (i < cards.size && cards[i].isKpi) {
+                    i++
+                }
+                val runLength = i - runStart
+                if (runLength % 2 == 1) {
+                    spans[runStart] = 6
+                }
+            } else {
+                i++
+            }
+        }
+    }
+
+    return spans.toList()
+}
+
+internal fun packVentasDashboardRows(
+    cards: List<VentasDashboardCard>,
+    spans: List<Int>
+): List<List<Int>> {
+    if (cards.isEmpty()) return emptyList()
+    val rows = mutableListOf<MutableList<Int>>()
+    var currentRow = mutableListOf<Int>()
+    var currentSpanSum = 0
+
+    for (index in cards.indices) {
+        val span = spans.getOrElse(index) { 6 }.coerceIn(1, 6)
+        if (currentRow.isNotEmpty() && currentSpanSum + span > 6) {
+            rows.add(currentRow)
+            currentRow = mutableListOf()
+            currentSpanSum = 0
+        }
+        currentRow.add(index)
+        currentSpanSum += span
+    }
+    if (currentRow.isNotEmpty()) {
+        rows.add(currentRow)
+    }
+    return rows
+}
+
+private fun computeRowItemWidths(
+    rowIndices: List<Int>,
+    spans: List<Int>,
+    totalWidthPx: Int,
+    spacingPx: Int
+): IntArray {
+    val count = rowIndices.size
+    if (count == 0) return IntArray(0)
+    val availableWidth = (totalWidthPx - spacingPx * (count - 1)).coerceAtLeast(0)
+    val spanSum = rowIndices.sumOf { spans[it] }.coerceAtLeast(1)
+    val widths = IntArray(count)
+    var allocated = 0
+    for (pos in 0 until count) {
+        val w = if (pos == count - 1) {
+            (availableWidth - allocated).coerceAtLeast(0)
+        } else {
+            ((availableWidth.toLong() * spans[rowIndices[pos]]) / spanSum).toInt().coerceAtLeast(0)
+        }
+        widths[pos] = w
+        allocated += w
+    }
+    return widths
+}
+
+internal data class SimulatedCardSlot(
+    val rect: Rect,
+    val rowTop: Float,
+    val rowBottom: Float
+)
+
+internal fun simulatePackedCardSlots(
+    cards: List<VentasDashboardCard>,
+    spans: List<Int>,
+    totalWidthPx: Int,
+    heightsByCard: Map<VentasDashboardCard, Int>,
+    kpiHorizontalSpacingPx: Int,
+    defaultHorizontalSpacingPx: Int,
+    verticalSpacingPx: Int
+): Map<VentasDashboardCard, SimulatedCardSlot> {
+    if (cards.isEmpty()) return emptyMap()
+    val rows = packVentasDashboardRows(cards, spans)
+    val result = LinkedHashMap<VentasDashboardCard, SimulatedCardSlot>(cards.size)
+    var currentY = 0
+    val fallbackHeight = 140
+
+    rows.forEachIndexed { rowIdx, rowIndices ->
+        val rowSpacingPx = if (rowIndices.all { cards[it].isKpi }) {
+            kpiHorizontalSpacingPx
+        } else {
+            defaultHorizontalSpacingPx
+        }
+        val widths = computeRowItemWidths(rowIndices, spans, totalWidthPx, rowSpacingPx)
+        val equalizeHeight = rowIndices.size > 1 && rowIndices.all { cards[it].supportsIntrinsicRowHeight }
+        val rowMaxHeight = rowIndices.maxOf { heightsByCard[cards[it]] ?: fallbackHeight }
+        val rowTop = currentY.toFloat()
+        val rowBottom = (currentY + rowMaxHeight).toFloat()
+
+        var currentX = 0
+        rowIndices.forEachIndexed { pos, cardIdx ->
+            val card = cards[cardIdx]
+            val w = widths[pos]
+            val rawH = heightsByCard[card] ?: fallbackHeight
+            val h = if (equalizeHeight) rowMaxHeight else rawH
+            result[card] = SimulatedCardSlot(
+                rect = Rect(
+                    left = currentX.toFloat(),
+                    top = rowTop,
+                    right = (currentX + w).toFloat(),
+                    bottom = (currentY + h).toFloat()
+                ),
+                rowTop = rowTop,
+                rowBottom = rowBottom
+            )
+            currentX += w + rowSpacingPx
+        }
+        currentY += rowMaxHeight
+        if (rowIdx < rows.lastIndex) {
+            currentY += verticalSpacingPx
+        }
+    }
+    return result
+}
+
+internal fun simulatePackedCardRects(
+    cards: List<VentasDashboardCard>,
+    spans: List<Int>,
+    totalWidthPx: Int,
+    heightsByCard: Map<VentasDashboardCard, Int>,
+    kpiHorizontalSpacingPx: Int,
+    defaultHorizontalSpacingPx: Int,
+    verticalSpacingPx: Int
+): Map<VentasDashboardCard, Rect> = simulatePackedCardSlots(
+    cards = cards,
+    spans = spans,
+    totalWidthPx = totalWidthPx,
+    heightsByCard = heightsByCard,
+    kpiHorizontalSpacingPx = kpiHorizontalSpacingPx,
+    defaultHorizontalSpacingPx = defaultHorizontalSpacingPx,
+    verticalSpacingPx = verticalSpacingPx
+).mapValues { it.value.rect }
+
+internal fun findBestVentasCardTargetIndex(
+    cards: List<VentasDashboardCard>,
+    draggedCard: VentasDashboardCard,
+    dragCenter: Offset,
+    grabbedWidth: Float,
+    totalWidthPx: Int,
+    heightsByCard: Map<VentasDashboardCard, Int>,
+    flags: VentasGridLayoutFlags,
+    kpiHorizontalSpacingPx: Int,
+    defaultHorizontalSpacingPx: Int,
+    verticalSpacingPx: Int,
+    hysteresisPx: Float
+): Int? {
+    val fromIndex = cards.indexOf(draggedCard)
+    if (fromIndex == -1 || cards.size <= 1 || totalWidthPx <= 0) return null
+
+    fun scoreCandidate(candidateOrder: List<VentasDashboardCard>): Float {
+        val candidateSpans = computeEffectiveCardSpans(candidateOrder, flags)
+        val slots = simulatePackedCardSlots(
+            cards = candidateOrder,
+            spans = candidateSpans,
+            totalWidthPx = totalWidthPx,
+            heightsByCard = heightsByCard,
+            kpiHorizontalSpacingPx = kpiHorizontalSpacingPx,
+            defaultHorizontalSpacingPx = defaultHorizontalSpacingPx,
+            verticalSpacingPx = verticalSpacingPx
+        )
+        val slot = slots[draggedCard] ?: return Float.MAX_VALUE
+        val slotRect = slot.rect
+        val halfGrabW = (grabbedWidth * 0.5f).coerceAtMost(slotRect.width * 0.5f)
+        val anchorX = if (slotRect.width > grabbedWidth && grabbedWidth > 0f) {
+            dragCenter.x.coerceIn(slotRect.left + halfGrabW, slotRect.right - halfGrabW)
+        } else {
+            slotRect.center.x
+        }
+        val halfCardH = (slotRect.height * 0.5f).coerceAtMost((slot.rowBottom - slot.rowTop) * 0.5f)
+        val anchorY = if (slot.rowBottom - slot.rowTop > slotRect.height) {
+            dragCenter.y.coerceIn(slot.rowTop + halfCardH, slot.rowBottom - halfCardH)
+        } else {
+            slotRect.center.y
+        }
+        val weightedDx = (anchorX - dragCenter.x) * 0.45f
+        val dy = anchorY - dragCenter.y
+        return hypot(weightedDx, dy)
+    }
+
+    val currentDist = scoreCandidate(cards)
+    var bestIndex = fromIndex
+    var bestDist = currentDist
+
+    for (targetIndex in cards.indices) {
+        if (targetIndex == fromIndex) continue
+        val candidate = cards.toMutableList().apply {
+            val moved = removeAt(fromIndex)
+            add(targetIndex, moved)
+        }
+        val dist = scoreCandidate(candidate)
+        if (dist < bestDist) {
+            bestDist = dist
+            bestIndex = targetIndex
+        }
+    }
+
+    return if (bestIndex != fromIndex && bestDist + hysteresisPx < currentDist) {
+        bestIndex
+    } else {
+        null
+    }
+}
+
+@Composable
+private fun VentasDashboardGridLayout(
+    cards: List<VentasDashboardCard>,
+    spans: List<Int>,
+    kpiHorizontalSpacing: Dp,
+    defaultHorizontalSpacing: Dp,
+    verticalSpacing: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Layout(
+        content = content,
+        modifier = modifier
+    ) { measurables, constraints ->
+        if (measurables.isEmpty() || cards.isEmpty()) {
+            return@Layout layout(constraints.minWidth, constraints.minHeight) {}
+        }
+
+        val totalWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            constraints.minWidth
+        }
+        val kpiSpacingPx = kpiHorizontalSpacing.roundToPx()
+        val defaultSpacingPx = defaultHorizontalSpacing.roundToPx()
+        val verticalSpacingPx = verticalSpacing.roundToPx()
+
+        val activeCards = if (cards.size <= measurables.size) cards else cards.take(measurables.size)
+        val rows = packVentasDashboardRows(activeCards, spans)
+
+        data class PlacedItem(val index: Int, val placeable: androidx.compose.ui.layout.Placeable, val x: Int, val y: Int)
+        val placedItems = ArrayList<PlacedItem>(measurables.size)
+        var currentY = 0
+
+        rows.forEachIndexed { rowIdx, rowIndices ->
+            val rowSpacingPx = if (rowIndices.all { activeCards[it].isKpi }) {
+                kpiSpacingPx
+            } else {
+                defaultSpacingPx
+            }
+            val widths = computeRowItemWidths(rowIndices, spans, totalWidth, rowSpacingPx)
+            val equalizeHeight = rowIndices.size > 1 && rowIndices.all { activeCards[it].supportsIntrinsicRowHeight }
+            val targetMinHeight = if (equalizeHeight) {
+                rowIndices.withIndex().maxOf { (pos, idx) ->
+                    measurables[idx].minIntrinsicHeight(widths[pos])
+                }
+            } else {
+                0
+            }
+
+            val rowPlaceables = rowIndices.withIndex().map { (pos, idx) ->
+                val w = widths[pos]
+                measurables[idx].measure(
+                    Constraints(
+                        minWidth = w,
+                        maxWidth = w,
+                        minHeight = targetMinHeight
+                    )
+                )
+            }
+            val rowHeight = rowPlaceables.maxOfOrNull { it.height } ?: 0
+            var currentX = 0
+            rowIndices.forEachIndexed { pos, idx ->
+                val placeable = rowPlaceables[pos]
+                placedItems.add(PlacedItem(idx, placeable, currentX, currentY))
+                currentX += widths[pos] + rowSpacingPx
+            }
+            currentY += rowHeight
+            if (rowIdx < rows.lastIndex) {
+                currentY += verticalSpacingPx
+            }
+        }
+
+        val finalHeight = currentY.coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(totalWidth, finalHeight) {
+            placedItems.forEach { item ->
+                item.placeable.place(item.x, item.y)
+            }
+        }
     }
 }
 
